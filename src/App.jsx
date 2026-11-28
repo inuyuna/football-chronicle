@@ -89,6 +89,19 @@ const GENERATION_CAP_GROWTH = 1.6;
 const MAX_OFFLINE_MONTHS = 480;
 
 // いまのカテゴリに残れる最低ライン。要求総合力のこの割合を下回ると降格する。
+// 年齢ごとに、これより下のカテゴリへは落ちない。
+//
+// 本人の報告（2026-12-02）:「2週目40歳で最終所属中学サッカー部になった」
+// 学校のカテゴリ（中学・高校・大学）には年齢の上限がある。
+// 落ちきれない場合は、そこで契約が切れて引退になる。
+const minCategoryForAge = (age) => {
+  if (age >= 23) return 7; // 社会人リーグより下はない
+  if (age >= 19) return 6; // 大学
+  if (age >= 16) return 4; // 高校
+  if (age >= 13) return 2; // 中学
+  return 0;
+};
+
 const CONTRACT_KEEP_RATIO = 0.72;
 // 最下層（キッズスクール）でも契約がもらえなくなる総合力。ここで現役引退。
 const CONTRACT_FLOOR_RATING = 4.5;
@@ -107,7 +120,7 @@ const FREE_LEAP_MIN_GEN = 5;
 
 // 前の人生の記憶で稼ぐ手段。
 //
-// どれも「知っていること」を金に換えるだけなので、戦術Pt はほとんど要らない。
+// どれも「知っていること」を金に換えるだけなので、確信はほとんど要らない。
 // 以前は未来予知記憶が basePt 120 / growth 1.82 で、Lv10 で1回 45,000Pt を
 // 要求していた。資金がいくらあっても買えない状態になっていた（本人報告）。
 // 自分の手で買った最高Lvを覚えておく。
@@ -385,7 +398,7 @@ const TACTICAL_STYLES = {
   tikitaka: {
     id: 'tikitaka',
     name: 'ポゼッション支配',
-    short: '中盤+22% & 戦術Pt+25%（技術戦術重視）',
+    short: '中盤+22% & 確信+25%（技術戦術重視）',
     zoneGainMult: 1.1,
     ptGainMult: 1.25,
     shootMult: 1.04,
@@ -441,7 +454,7 @@ const EURO_COUNTRIES = {
     rivalRating: 1220,
     rivalQuote: '「ボールを奪えるものなら奪ってみなよ。」',
     defeatQuote: '「信じられない…！俺のドリブルと戦術眼を完全に読み切るなんて…！」',
-    perkDesc: '技術・戦術成長+8% / 戦術Pt+15%',
+    perkDesc: '技術・戦術成長+8% / 確信+15%',
     intro: '練習の初日、誰も${s.playerName}にボールをくれなかった。' +
       '動き直して、要求して、角度を作って、ようやく一本。\n' +
       'ここでは、止まっている選手は存在していないのと同じだ。',
@@ -599,7 +612,7 @@ const PROTEGE_ARCHETYPES = {
     title: '天才司令塔',
     greetQuote: '「あなたのパスコースの描き方、すべて盗ませてもらいますよ。」',
     trainQuote: '「なるほど…2手先のスペースがはっきり見えるようになりました！」',
-    perkText: '戦術Pt +6%/絆Lv & 技術戦術成長 +3%/絆Lv'
+    perkText: '確信 +6%/絆Lv & 技術戦術成長 +3%/絆Lv'
   },
   raizo: {
     id: 'raizo',
@@ -629,7 +642,9 @@ const ENDINGS_DEF = [
     name: '郷土の英雄・蒼空の魂',
     desc: '地元クラブ「蒼空FC」の仲間と絆を深め、地域愛に満ちたキャリアを築く',
     rewardText: '永続報酬：蒼空FC同僚・施設効果 ×1.25倍',
-    check: (s) => (s.localClubLv || 1) >= 4 || (s.relations?.teamChem || 1) >= 8
+    // teamChem は懇親会の自動消化で勝手に伸びるので条件から外した。
+    // 地元クラブを Lv4 まで育てるには欧州CC到達が要る（LOCAL_CLUB_REQ_CAT）
+    check: (s) => (s.localClubLv || 1) >= 4 && (s.relations?.teamChem || 1) >= 6
   },
   {
     id: 'ed_j_legend',
@@ -882,7 +897,7 @@ const RIVAL_TIERS = [
     quote: '「お前の泥臭いサッカーじゃ、俺のパスワークには一生追いつけない。」',
     coopQuote: '「お前と組めば日本のパスサッカーは完成する！共に世界へ行こう！」',
     perkId: 'rival_perk_0',
-    perkLabel: '怜央の戦術眼継承（戦術上限+4 / 戦術Pt+10%）'
+    perkLabel: '怜央の戦術眼継承（戦術上限+4 / 確信+10%）'
   },
   {
     tier: 1,
@@ -982,7 +997,7 @@ const PARTNER_TYPES = {
     name: 'データアナリスト',
     reqText: '上位転生後・24歳以上 & 欧州以上',
     checkUnlock: (s) => (s.ascensionCount || 0) >= 1 && s.age >= 24 && (s.categoryId || 0) >= 12,
-    perk: '戦術眼成長 +14% / 戦術Pt +25%'
+    perk: '戦術眼成長 +14% / 確信 +25%'
   }
 };
 
@@ -996,7 +1011,7 @@ const HOBBIES_DEF = [
     basePt: 90,
     growth: 2.0,
     maxLv: 5,
-    short: '戦術成長+5% & 戦術Pt+7%/Lv（記憶永続）'
+    short: '戦術成長+5% & 確信+7%/Lv（記憶永続）'
   },
   {
     id: 'cooking',
@@ -1048,7 +1063,7 @@ const CHARMS_DEF = [
     id: 'charm_coach',
     name: '恩師の戦術手帳',
     source: 'コーチ指導信頼Lv.4到達',
-    effect: '戦術Pt獲得 +28% / 戦術成長 +10%'
+    effect: '確信獲得 +28% / 戦術成長 +10%'
   },
   {
     id: 'charm_cup',
@@ -1091,7 +1106,7 @@ const POSITION_TRAITS_DEF = [
     pos: 'OMF',
     name: '【OMF特性】キラーパス供給',
     reqMatches: 50,
-    effect: '中盤戦力 +14% / 戦術Pt獲得 +18%'
+    effect: '中盤戦力 +14% / 確信獲得 +18%'
   },
   {
     id: 'trait_cmf',
@@ -1154,7 +1169,7 @@ const POS_MILESTONE_EVENTS = [
 // 本人指摘（2026-11-23）:
 //   「地元クラブがいとも簡単に世界的クラブになってしまうのも違和感」
 //
-// 金と戦術Ptだけで Lv7（世界王者クラブ）まで買えてしまうのがおかしい。
+// 金と確信だけで Lv7（世界王者クラブ）まで買えてしまうのがおかしい。
 // 地元のクラブが世界に出ていくには、連れていく選手が世界に居る必要がある。
 const LOCAL_CLUB_REQ_CAT = { 2: 12, 3: 13, 4: 13, 5: 14, 6: 15, 7: 16 };
 
@@ -1187,7 +1202,7 @@ const LOCAL_CLUB_MATES = [
     basePt: 32,
     growth: 1.74,
     maxLv: 20,
-    short: '中盤戦力 +3%/Lv & 戦術Pt +3%/Lv'
+    short: '中盤戦力 +3%/Lv & 確信 +3%/Lv'
   },
   {
     id: 'mate_wg',
@@ -1275,7 +1290,7 @@ const BASE_GENOME_DEF = [
     name: '止まらない足',
     maxLv: 5,
     condition: 'スペインでの戦績',
-    effectDesc: (lv) => `技術成長 +${lv * 3}% / 戦術Pt +${lv * 4}%`,
+    effectDesc: (lv) => `技術成長 +${lv * 3}% / 確信 +${lv * 4}%`,
     getStatVal: (s) => (s.euroMastery || {}).spain || 0,
     step: 60
   },
@@ -1425,7 +1440,7 @@ const BASE_GENOME_DEF = [
     name: '【神話】1万人の師',
     maxLv: 10,
     condition: '師弟特訓の累計（1万ごと）',
-    effectDesc: (lv) => `全上限 +${lv * 10} / 戦術Pt +${lv * 5}%`,
+    effectDesc: (lv) => `全上限 +${lv * 10} / 確信 +${lv * 5}%`,
     getStatVal: (s) => s.careerProtegeExp || 0,
     step: 10000
   },
@@ -1977,7 +1992,7 @@ const FUSED_GENOME_DEF = [
     id: 'fused_world_brain',
     name: '【融合】欧州制覇の戦術脳遺伝子',
     parents: ['euro_cc_dna', 'maestro_dna'],
-    effectDesc: '全上限 +5 / 戦術・技術成長 +16% / 戦術Pt +20%'
+    effectDesc: '全上限 +5 / 戦術・技術成長 +16% / 確信 +20%'
   }
 ];
 
@@ -2033,7 +2048,7 @@ const SYNERGY_COMBOS_DEF = [
     id: 'syn_total_orchestra',
     name: '【共鳴】中盤の完全支配オーケストラ',
     condText: 'CMFまたはOMF × 司令塔 Lv2以上 × 絆のお守り2個以上装備',
-    effectText: '全試合戦力 +15% ＆ 戦術Pt獲得 +30%',
+    effectText: '全試合戦力 +15% ＆ 確信獲得 +30%',
     check: (s) =>
       ['CMF', 'OMF'].includes(s.position) &&
       (s.genomes?.maestro_dna || 0) >= 2 &&
@@ -2332,8 +2347,8 @@ const UPGRADES_DEF = [
     basePt: 10,
     growth: 1.56,
     maxLv: 25,
-    short: '戦術+8% & 戦術Pt+10% & 閃き+0.4%/Lv',
-    desc: '試合映像を分析する習慣をつけ、戦術眼の伸びと戦術Pt獲得量・練習クリティカル率を高める。'
+    short: '戦術+8% & 確信+10% & 閃き+0.4%/Lv',
+    desc: '試合映像を分析する習慣をつけ、戦術眼の伸びと確信獲得量・練習クリティカル率を高める。'
   },
   {
     id: 'bento_protein',
@@ -2404,8 +2419,8 @@ const UPGRADES_DEF = [
     basePt: 80,
     growth: 1.8,
     maxLv: 15,
-    short: '毎月戦術Pt+6 & ファン+10%/Lv',
-    desc: '後進への指導を通じて自身の理解も深まり、毎月の戦術Ptとファンが増える（18歳以上解放）。'
+    short: '毎月確信+6 & ファン+10%/Lv',
+    desc: '後進への指導を通じて自身の理解も深まり、毎月の確信とファンが増える（18歳以上解放）。'
   }
 ];
 
@@ -2467,7 +2482,7 @@ const LEGACY_UPGRADES_DEF = [
     baseCost: 34,
     growth: 1.0,
     maxLv: 1,
-    short: '買えば即発動！資金・戦術Ptで未MAX道具を毎月自動購入',
+    short: '買えば即発動！資金・確信で未MAX道具を毎月自動購入',
     desc: '購入と同時に自動購入がON！周回ごとの道具連打購入の手間をゼロにする。'
   },
   {
@@ -2505,8 +2520,8 @@ const LEGACY_UPGRADES_DEF = [
     baseCost: 16,
     growth: 1.52,
     maxLv: 15,
-    short: '初期精神 +8 & 戦術Pt獲得 +14%/Lv',
-    desc: '5歳の頃からプロ顔負けの戦術眼を備え、精神上限と戦術Pt獲得量を高める。'
+    short: '初期精神 +8 & 確信獲得 +14%/Lv',
+    desc: '5歳の頃からプロ顔負けの戦術眼を備え、精神上限と確信獲得量を高める。'
   },
   {
     id: 'club_connection',
@@ -2514,7 +2529,7 @@ const LEGACY_UPGRADES_DEF = [
     baseCost: 15,
     growth: 1.5,
     maxLv: 20,
-    short: '初期資金 +6,000円 & 戦術Pt +20/Lv',
+    short: '初期資金 +6,000円 & 確信 +20/Lv',
     desc: '支援者やスカウトとの縁を引き継ぎ、キャリア開始直後から潤沢な資金でスタートできる。'
   },
   {
@@ -2532,7 +2547,7 @@ const LEGACY_UPGRADES_DEF = [
     baseCost: 26,
     growth: 1.5,
     maxLv: 12,
-    short: '初期資金 ×1.8/Lv（倍率で効く）＆ 初期戦術Pt +15/Lv',
+    short: '初期資金 ×1.8/Lv（倍率で効く）＆ 初期確信 +15/Lv',
     desc: 'どの馬が勝ち、どの銘柄が跳ねたか。何度も同じ年を繰り返した人間にとって、それは予想ではなく記憶である。'
   },
   {
@@ -2588,7 +2603,7 @@ const ASCENSION_UPGRADES_DEF = [
     baseCost: 55,
     growth: 1.0,
     maxLv: 1,
-    short: '買えば即発動！資金と戦術Ptが足りる永続ブレイクスルーを自動習得',
+    short: '買えば即発動！資金と確信が足りる永続ブレイクスルーを自動習得',
     desc: '何を覚えるべきかはもう考えるまでもない。条件が揃った瞬間に、体の方が先に覚えている。'
   },
   {
@@ -3023,15 +3038,20 @@ const computeIndividualStatCaps = (
 
   const pool = rawPool * stageMult * divineMult * ch4Penalty * ageCapMult;
 
-  // 年齢による上限リミッター。
-  // 上位転生を重ねるほど「子どもの体」という制約が薄れる。
-  // 第3段階（ascensionCount 3）で完全に消える＝5歳から全盛期の力が出る。
-  const ascEase = Math.min(1, (ascensionCount || 0) / 3);
-  const easeToOne = (v) => v + (1 - v) * ascEase;
-  const bodyGrowthLimiter = easeToOne(
-    age >= 18 ? 1.0 : age >= 15 ? 0.65 : age >= 12 ? 0.36 : age >= 8 ? 0.2 : 0.14
-  );
-  const brainLimiter = easeToOne(age >= 15 ? 1.0 : age >= 12 ? 0.85 : 0.72);
+  // 年齢による上限リミッター。体と頭で扱いを分ける。
+  //
+  // 本人の線引き（2026-12-02）:
+  //   「肉体はある程度リアル、脳の中身（記憶、技術）は加速度的にアンリアルになっていく」
+  //   「何度記憶を持ち越して人生をやり直しても、5歳が20歳に腕相撲で勝つことはない」
+  //
+  // 体: 何周しても5歳の体は5歳。鍛え方を知っているぶんだけ上限が上がる（最大+25%）
+  // 頭: 記憶は持ち越せる。第2段階で年齢の制約が完全に外れる
+  const bodyEase = Math.min(0.25, (ascensionCount || 0) * 0.09);
+  const brainEase = Math.min(1, (ascensionCount || 0) / 2);
+  const bodyBase = age >= 18 ? 1.0 : age >= 15 ? 0.65 : age >= 12 ? 0.36 : age >= 8 ? 0.2 : 0.14;
+  const brainBase = age >= 15 ? 1.0 : age >= 12 ? 0.85 : 0.72;
+  const bodyGrowthLimiter = bodyBase + (1 - bodyBase) * bodyEase;
+  const brainLimiter = brainBase + (1 - brainBase) * brainEase;
 
   const pos = POSITIONS[position] || POSITIONS.CF;
   const body = BODY_TYPES[bodyType] || BODY_TYPES.balanced;
@@ -4936,8 +4956,15 @@ export default function App() {
         globalPowerMult *
         underdogBoost;
 
+      // 子どもの試合では、体の差より「知っていること」の差が出る。
+      // 5歳で20歳に腕相撲で勝つことはないが、どこに立てばいいかは分かっている。
+      // 上位転生を経ているほど、その差が大きくなる。
+      const youthBrainEdge =
+        s.age < 15 ? 1 + Math.min(2.5, (s.ascensionCount || 0) * 0.6) : 1.0;
+
       const midPower =
         (s.stats.tec * 0.5 + s.stats.iq * 0.5) *
+        youthBrainEdge *
         tStyle.midMult *
         (1 + (g.team_synergy_dna || 0) * 0.03) *
         (1 + (mateCmf - 1) * 0.025 + (mateWg - 1) * 0.02) *
@@ -5040,7 +5067,7 @@ export default function App() {
       s.careerTotalMatches = (s.careerTotalMatches || 0) + 1;
 
       // 試合に出ること自体が戦術眼の経験になる。
-      // 戦術Ptの供給が練習とスクール巡業に偏っていて、
+      // 確信の供給が練習とスクール巡業に偏っていて、
       // 巡業を回さないと道具も施設も買えない状態になっていたため。
       const matchTacticsGain = (1.8 + s.categoryId * 1.4) * (isWin ? 1.6 : isDraw ? 1.2 : 1.0);
       s.tactics = Number((s.tactics + matchTacticsGain).toFixed(1));
@@ -5300,7 +5327,11 @@ export default function App() {
       // 衰えて今のカテゴリの要求を大きく下回ったら、下のリーグへ落ちる。
       // 最下層でも契約がもらえなくなったら、そこで現役生活が終わる。
       // 「何歳で強制引退」ではなく「通用しなくなったら引退」という形にする。
-      while (s.categoryId > 0 && newRating < CATEGORIES[s.categoryId].reqRating * CONTRACT_KEEP_RATIO) {
+      const floorCat = minCategoryForAge(s.age);
+      while (
+        s.categoryId > floorCat &&
+        newRating < CATEGORIES[s.categoryId].reqRating * CONTRACT_KEEP_RATIO
+      ) {
         const fromCat = CATEGORIES[s.categoryId];
         s.categoryId -= 1;
         const toCat = CATEGORIES[s.categoryId];
@@ -5916,7 +5947,7 @@ export default function App() {
       const autoProtegeOn = socialOn && !isSocialBanned && (secLv >= 1 || hasMasteredProtege);
       const autoRomanceOn = socialOn && !isSocialBanned && (secLv >= 2 || hasMarriedBefore);
       // スクール巡業は最初から自動。
-      // 弟子や恋人と違って人間関係ではなく、余ったファンを熟練度と戦術Ptに
+      // 弟子や恋人と違って人間関係ではなく、余ったファンを熟練度と確信に
       // 換えるだけの作業なので、条件を課す意味がない。
       // 消費はコストの2倍以上あるときだけなので、ブランド用のファンは残る。
       const autoTourOn = socialOn;
@@ -5965,7 +5996,7 @@ export default function App() {
         }
       }
 
-      // ---- スクール巡業（ファンを熟練度と戦術Ptに換える）----
+      // ---- スクール巡業（ファンを熟練度と確信に換える）----
       const autoTourCost = schoolTourCost(newState.categoryId);
       if (
         autoTourOn &&
@@ -6014,7 +6045,23 @@ export default function App() {
         // ここだけ旧ルール（+10・40で結婚）だと、秘書を買った人が
         // 一瞬で結婚してしまい、段階イベントを一つも見ないまま終わる。
         const romanceMonth = newState.age * 12 + newState.month;
+
+        // 相手を決めてあるなら、その人以外とは進めない。
+        //
+        // 本人の報告（2026-12-02）:
+        //   「強い恋人を選んでおくといつのまにか幼馴染と結婚している」
+        //
+        // 条件（年齢・カテゴリ・ファン数）を満たすまで待つ。
+        // 待っているあいだに別の相手と結婚すると、狙いが永久に潰れる。
+        const wishId = newState.qolToggles?.preferredPartner;
+        const wishReady =
+          wishId &&
+          PARTNER_TYPES[wishId] &&
+          PARTNER_TYPES[wishId].checkUnlock(newState, getTotalRating(newState));
+        const waitingForWish = Boolean(wishId) && !wishReady;
+
         if (
+          !waitingForWish &&
           !isSocialBanned &&
           !newState.life.married &&
           newState.lastRomanceMonth !== romanceMonth &&
@@ -6025,12 +6072,7 @@ export default function App() {
         ) {
           // 相手を決めてあれば、条件を満たした時点でその人に切り替える。
           // 本人の要望（2026-11-26）:「結婚相手もだが、あらかじめ決めておけば」
-          const wantPartner = newState.qolToggles?.preferredPartner;
-          const canWant =
-            wantPartner &&
-            PARTNER_TYPES[wantPartner] &&
-            PARTNER_TYPES[wantPartner].checkUnlock(newState, getTotalRating(newState));
-          const pType = canWant ? wantPartner : newState.life.partnerType || 'childhood';
+          const pType = wishReady ? wishId : newState.life.partnerType || 'childhood';
           const pObj = PARTNER_TYPES[pType];
           // 相手が変わったら好感度はゼロから
           const baseAff = newState.life.partnerType === pType ? newState.life.affection || 0 : 0;
@@ -6685,9 +6727,15 @@ export default function App() {
       const declineRatio = careerPeak > 0 ? postDecayRating / careerPeak : 1;
       // 自分で区切りをつけた場合。年齢も成績も問わない
       const selfEnded = Boolean(newState.endLifeRequested);
+      // その年齢で所属できる最低カテゴリにも残れなくなったら引退。
+      // 以前は「カテゴリ0まで落ちたら」だったので、40歳が中学の部活に
+      // 所属したまま現役を続けられてしまっていた。
+      const ageFloorCat = minCategoryForAge(newState.age);
+      const floorReq = CATEGORIES[ageFloorCat]?.reqRating ?? 0;
       const noContract =
         newState.age >= 24 &&
-        ((newState.categoryId === 0 && postDecayRating < CONTRACT_FLOOR_RATING) ||
+        ((newState.categoryId <= ageFloorCat &&
+          postDecayRating < Math.max(CONTRACT_FLOOR_RATING, floorReq * CONTRACT_KEEP_RATIO)) ||
           (newState.age >= 33 && declineRatio < 0.4));
       // 肉体の限界。
       //
@@ -7044,7 +7092,7 @@ export default function App() {
         }
       };
       addLogMsg(next, `🎪【全国サッカースクール巡業】${count}回開催し全練習の習慣熟練度が+${15 * count}上昇！`, 'story');
-      pushToast(`🎪 スクール巡業 ×${count}回！`, `全5練習の習慣熟練度 +${15 * count} ＆ 戦術Pt +${45 * count}！`, 'emerald');
+      pushToast(`🎪 スクール巡業 ×${count}回！`, `全5練習の習慣熟練度 +${15 * count} ＆ 確信 +${45 * count}！`, 'emerald');
       return next;
     });
   };
@@ -8888,9 +8936,9 @@ ${activeChObj.rewardText}`}
           <button
             onClick={() => setTutorialModalOpen(true)}
             className="px-1.5 py-0.5 text-[9.5px] font-mono bg-indigo-950 border border-indigo-600 text-indigo-200 hover:text-white cursor-pointer"
-            title="v0.43 ガイドを表示"
+            title="v0.5 ガイドを表示"
           >
-            v0.43
+            v0.5
           </button>
           <button
             onClick={() => {
@@ -8969,10 +9017,10 @@ ${activeChObj.rewardText}`}
 
       {/* ================= メインコンテンツ（1画面完全完結設計） ================= */}
       <div className="flex-1 min-h-0 flex flex-col md:flex-row gap-1 p-1 overflow-y-auto md:overflow-hidden">
-        {/* ---------- 左ペイン：重要資産(円・戦術Pt・ファン)最上部配置＋選手情報＋物語＋人間関係 ---------- */}
+        {/* ---------- 左ペイン：重要資産(円・確信・ファン)最上部配置＋選手情報＋物語＋人間関係 ---------- */}
         <aside className="md:w-72 lg:w-80 shrink-0 bg-slate-900/90 border border-slate-800 p-1.5 flex flex-col justify-between gap-1 md:overflow-hidden">
           <div className="space-y-1">
-            {/* 左上最上部：重要要素エリア（資金[円]・戦術Pt・ファン） */}
+            {/* 左上最上部：重要要素エリア（資金[円]・確信・ファン） */}
             <div className="grid grid-cols-3 gap-1 text-center tabular-nums">
               <div className="bg-slate-950 border border-amber-700/70 py-0.5 px-1 min-w-0">
                 <div className="text-[7.5px] text-amber-400/90 font-bold">所持資金</div>
@@ -8981,7 +9029,7 @@ ${activeChObj.rewardText}`}
                 </div>
               </div>
               <div className="bg-slate-950 border border-sky-700/70 py-0.5 px-1 min-w-0">
-                <div className="text-[7.5px] text-sky-400/90 font-bold">戦術Pt</div>
+                <div className="text-[7.5px] text-sky-400/90 font-bold">確信</div>
                 <div className="font-mono text-[10px] font-extrabold text-sky-300 truncate">
                   {formatNum(gameState.tactics)}
                 </div>
@@ -10309,7 +10357,7 @@ ${activeChObj.rewardText}`}
                                       : `(${formatYen(singleG)}/${formatNum(singlePt)}Pt)`}
                                 </button>
                               );
-                            })()}
+                            })}
                             {(() => {
                               const maxAff = Math.min(
                                 Math.floor((gameState.fans || 0) / 400),
@@ -11299,10 +11347,45 @@ ${activeChObj.rewardText}`}
         </div>
       )}
 
+      {/* 引退したが、まだタイムリープしていないとき。
+          モーダルを閉じて最後の状態を眺められるように、ここに大きく出す */}
+      {gameState.isRetired && !truckEventModal && !creatorModal.open && (
+        <div className="fixed bottom-0 left-0 right-0 z-40 p-2 bg-gradient-to-t from-slate-950 via-slate-950/95 to-transparent">
+          <div className="max-w-md mx-auto space-y-1.5">
+            <button
+              onClick={() => handleProceedFromTruckModal()}
+              className="w-full py-3 bg-purple-700 hover:bg-purple-600 border-2 border-purple-300 text-white font-extrabold text-sm cursor-pointer"
+            >
+              5歳の春へタイムリープする（継承結晶 💎+{formatNum(legacyGain)}）
+            </button>
+            {canAscendNow && (
+              <button
+                onClick={() => handleProceedFromTruckModal('ascend')}
+                className="w-full py-2 bg-amber-600 hover:bg-amber-500 border border-amber-300 text-slate-950 font-extrabold text-xs cursor-pointer"
+              >
+                👑 高次元転生する（超越の聖杯 🏆+{formatNum(ascensionGainPreview)}）
+              </button>
+            )}
+            <button
+              onClick={() => setTruckEventModal(gameState.pendingModal?.modal || null)}
+              className="w-full py-1.5 bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 text-[10px] cursor-pointer"
+            >
+              この人生の成績をもう一度見る
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* ================= モーダル: エンディング／上位転生の本文 ================= */}
       {gameState.pendingEnding && !creatorModal.open && (
-        <div className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center p-2">
-          <div className="bg-slate-900 border border-amber-400 max-w-md w-full p-3.5 space-y-2.5 text-xs max-h-[88vh] overflow-y-auto">
+        <div
+          className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center p-2"
+          onClick={() => setGameState((prev) => ({ ...prev, pendingEnding: null }))}
+        >
+          <div
+            className="bg-slate-900 border border-amber-400 max-w-md w-full p-3.5 space-y-2.5 text-xs max-h-[88vh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="border-b border-slate-800 pb-1.5">
               <div className="font-bold text-sm text-amber-300">
                 {gameState.pendingEnding.code} {gameState.pendingEnding.name}
@@ -11526,9 +11609,24 @@ ${activeChObj.rewardText}`}
 
       {/* ================= モーダル③：世代引退・タイムリープ演出 ================= */}
       {truckEventModal && (
-        <div className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-2">
-          <div className="bg-slate-900 border border-purple-500 max-w-md w-full p-3.5 space-y-2.5 text-xs max-h-[90vh] overflow-y-auto">
-            <div className="font-bold text-sm text-purple-300">{truckEventModal.heading}</div>
+        <div
+          className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-2"
+          onClick={() => setTruckEventModal(null)}
+        >
+          <div
+            className="bg-slate-900 border border-purple-500 max-w-md w-full p-3.5 space-y-2.5 text-xs max-h-[90vh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="font-bold text-sm text-purple-300">{truckEventModal.heading}</div>
+              <button
+                onClick={() => setTruckEventModal(null)}
+                title="閉じて最後の状態を見る（タイムリープは下のボタンから）"
+                className="text-slate-400 hover:text-white text-sm leading-none shrink-0 cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
             <div className="space-y-1.5 text-[11px] text-slate-200 leading-relaxed">
               {truckEventModal.paragraphs.map((p, i) => (
                 <p key={i}>{p}</p>
@@ -11643,8 +11741,14 @@ ${activeChObj.rewardText}`}
 
       {/* ================= モーダル⑤：システム詳細 ＆ セーブ管理 ================= */}
       {showHelp && (
-        <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-2">
-          <div className="bg-slate-900 border border-slate-700 max-w-md w-full p-3 space-y-2 text-[10px] leading-relaxed max-h-[85vh] overflow-y-auto">
+        <div
+          className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-2"
+          onClick={() => setShowHelp(false)}
+        >
+          <div
+            className="bg-slate-900 border border-slate-700 max-w-md w-full p-3 space-y-2 text-[10px] leading-relaxed max-h-[85vh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="flex items-center justify-between border-b border-slate-800 pb-1">
               <span className="font-bold text-xs text-amber-300">⚽ システム詳細 ＆ セーブデータ管理</span>
               <button onClick={() => setShowHelp(false)} className="text-slate-400 hover:text-white cursor-pointer">
@@ -11713,7 +11817,7 @@ ${activeChObj.rewardText}`}
                   }
                   className="accent-sky-400"
                 />
-                縛りを達成したら、そのまま区切りをつける
+                縛りの目標に届いたら、その人生を終えて次へ進む
               </label>
 
               <label className="flex items-center gap-1.5 text-[10px] text-slate-300 cursor-pointer">
@@ -11826,16 +11930,34 @@ ${activeChObj.rewardText}`}
             </div>
 
             <p>
-              <strong className="text-sky-300">1. タイムリープの原理原則（知識の永続継承）：</strong>
-              タイムリープすると肉体・年齢・今世の人間関係・メディア出演歴はリセットされますが、頭の中の知識（趣味知識・戦術熟練・未来予知競馬記憶・遺伝子・習慣熟練）はすべて次の輪廻へ引き継がれます。
+              <strong className="text-sky-300">1. 持ち越せるのは、頭の中だけ：</strong>
+              タイムリープすると体も年齢も、今の人間関係も、財布の中身もゼロに戻ります。
+              残るのは頭の中にあるもの——知識、趣味、練習の習慣、遺伝子、相場の記憶だけです。
+              才能は配られません。何をどの順で積めばいいかを知っているぶんだけ、前より少し遠くへ行けます。
             </p>
             <p>
-              <strong className="text-amber-300">2. 師弟＆恋愛コンプ図鑑 ＆ 子どもサッカー選手ルート：</strong>
-              2周目以降に愛弟子4人と恋愛パートナー3人を自由に切り替えてコンプ可能！さらに第一子誕生後に26歳以上になると、愛児がプロサッカー選手としてデビューし親子共闘できます。
+              <strong className="text-amber-300">2. 「確信」とは：</strong>
+              資金と並ぶもうひとつの資源です。同じ局面を何度も見てきたから、
+              どの道具が効くか、どこに金を使えば伸びるかが分かっている——その量を表します。
+              試合に出るほど、練習を重ねるほど増えます。道具・施設・投資はすべてこれを使います。
             </p>
             <p>
-              <strong className="text-emerald-300">3. 100周目以降の神域バランス＆宇宙評議会：</strong>
-              第1〜第5段階転生（宇宙フットボール評議会）と縛りチャレンジCH1〜CH8を乗り越え、100周目以降の神域カテゴリ制覇を目指しましょう。
+              <strong className="text-emerald-300">3. 弟子と恋人：</strong>
+              弟子はひとつの人生でひとりだけ。途中で替えられません。全4人の図鑑を埋めるには最低4周かかります。
+              恋人は好感度100で結婚（18歳以上）。相手は最初4人、上位転生を経ると8人になります。
+              一度やりきった相手は、次の人生では手がかからなくなります（自動で進みます）。
+            </p>
+            <p>
+              <strong className="text-rose-300">4. 縛りと上位転生：</strong>
+              結晶強化が頭打ちになったら縛りチャレンジへ。4つ制覇すると上位転生（第2段階）の条件が開きます。
+              上位転生では結晶もゲノムも地元クラブも手放し、代わりに超越の聖杯と、別次元の成長倍率を得ます。
+              そこからまた積み直し、8つ制覇でさらに次の段階へ——という繰り返しです。
+            </p>
+            <p>
+              <strong className="text-purple-300">5. 体は戻る、頭は戻らない：</strong>
+              何度繰り返しても5歳の体は5歳のままです。腕相撲で20歳には勝てません。
+              一方で頭の中は段階が上がるほど年齢の制約から外れ、子どもの試合では
+              「どこに立てばいいか知っている」差がそのまま出ます。
             </p>
 
             {/* セーブデータ管理セクション */}
