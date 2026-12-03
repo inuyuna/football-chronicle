@@ -1,6 +1,6 @@
 # ARCHITECTURE — Football Chronicle の現在地
 
-最終更新: 2026-12-04 / 対象: `src/App.jsx` 12,689行（v0.7 Step 1）
+最終更新: 2026-12-04 / 対象: `src/App.jsx` 12,712行（v0.7 Step 1）
 
 このファイルは「いまコードがどうなっているか」の地図。
 「どう直すか」は [REFACTOR_PLAN.md](REFACTOR_PLAN.md)、「ゲームのルール」は [GAME_SPEC.md](GAME_SPEC.md) に分けてある。
@@ -40,7 +40,7 @@ React のフック使用状況（App.jsx 全体）:
 > ここの数字は「だいたいこのへん」の目安として使う。
 
 ```
-src/App.jsx  (12,689行 / v0.7 Step 1 時点)
+src/App.jsx  (12,712行 / v0.7 Step 1 時点)
 ├─ 1–80        import（React + lucide-react + ./lib/* + ./data/*）
 │               ※ lib: format / purchase / rng / growth / softcap
 │               ※ data: romanceEvents / flavorText / generationUnlocks / seasonCalendar
@@ -59,33 +59,33 @@ src/App.jsx  (12,689行 / v0.7 Step 1 時点)
 │
 ├─ 3,493      MiniBar（唯一のサブコンポーネント）
 │
-└─ 3,546–12,689  export default function App()
+└─ 3,546–12,712  export default function App()
    ├─ 3,548      createInitialState
    ├─ 4,358      addZoneCharge
    ├─ 4,387      calculateLegacyGain
    ├─ 4,468      checkGenomeAwakening
    ├─ 4,646      executeDrillInternal
-   ├─ 4,943      simulateAutoMatch（1試合だけ。fixture を受け取り {res, myGoals, oppGoals, myG, myA} を返す。v0.7）
-   ├─ 5,470      promoteTo / 5,535 relegateTo（昇格・降格と文面。v0.7）
-   ├─ 5,563      tryScoutPromotion（総合力のスカウト。上位転生前は学生年代→J3まで。v0.7）
-   ├─ 5,582      playMonthFixtures（その月の試合を日程どおり消化。勝点・カップ・W杯・ベンチ・月まとめログ。v0.7）
-   ├─ 5,739      closeSeason（1月。勝点で昇格・残留・降格、契約危機。v0.7）
-   ├─ 5,790      triggerRandomLifeEvent
-   ├─ 5,835–     advanceOneMonth（自動購入・加齢・シーズン終了・年俸/お小遣い・試合・引退判定）
+   ├─ 4,956      simulateAutoMatch（1試合だけ。fixture を受け取り {res, myGoals, oppGoals, myG, myA} を返す。v0.7）
+   ├─ 5,493      promoteTo / 5,558 relegateTo（昇格・降格と文面。v0.7）
+   ├─ 5,586      tryScoutPromotion（総合力のスカウト。上位転生前は学生年代→J3まで。v0.7）
+   ├─ 5,605      playMonthFixtures（その月の試合を日程どおり消化。勝点・カップ・W杯・ベンチ・月まとめログ。v0.7）
+   ├─ 5,762      closeSeason（1月。勝点で昇格・残留・降格、契約危機。v0.7）
+   ├─ 5,813      triggerRandomLifeEvent
+   ├─ 5,858–     advanceOneMonth（自動購入・加齢・シーズン終了・年俸/お小遣い・試合・引退判定）
    ├─             UIハンドラ・派生値（useMemo なし）
-   ├─ 9,321      statCapRows / specNow（左カラムの能力バー用。v0.6）
-   └─ 9,360–     JSX
+   ├─ 9,344      statCapRows / specNow（左カラムの能力バー用。v0.6）
+   └─ 9,383–     JSX
       ├─ ヘッダー1段目（周回・名前・速度・⚙方針・自動化・ガイド・設定）
-      ├─ 9,478  トップバー2段目（年齢・所属・POS・総合・戦績・資金・年俸/お小遣い・確信・ファン・結晶。数字はここだけ）
-      ├─ 9,552  左カラム（ZONE・体・能力バー〔器マーカー〕・特化ボーナス・人間関係・実況/年代記）
-      ├─ 9,763  中央（練習カード → 6タブ）
+      ├─ 9,501  トップバー2段目（年齢・所属・POS・総合・戦績・資金・年俸/お小遣い・確信・ファン・結晶。数字はここだけ）
+      ├─ 9,575  左カラム（ZONE・体・能力バー〔器マーカー〕・特化ボーナス・人間関係・実況/年代記）
+      ├─ 9,786  中央（練習カード → 6タブ）
       │          タブ id は保存互換のため据え置き:
       │          matches=試合・戦術（今季のリーグ戦・勝点ラインもここ） / upgrades=育成・装備 /
       │          social=人脈・経営（下に蒼空FC） / genomes=遺伝子 / reincarnate=転生・試練 /
       │          hall=殿堂・統計（倍率の内訳）
-      ├─ 11,879 ガイド（CURRENT_TUTORIAL_VERSION=14）と周回解放のモーダル
-      ├─ 12,332 [⚙ 方針・自動化] ドロワー（showPolicyDrawer）
-      └─ 12,522 システム詳細・セーブ管理モーダル（自動化の設定はドロワーへ移した）
+      ├─ 11,902 ガイド（CURRENT_TUTORIAL_VERSION=14）と周回解放のモーダル
+      ├─ 12,355 [⚙ 方針・自動化] ドロワー（showPolicyDrawer）
+      └─ 12,545 システム詳細・セーブ管理モーダル（自動化の設定はドロワーへ移した）
 ```
 
 ### データ層（82–2,940）の内訳
