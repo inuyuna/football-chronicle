@@ -56,10 +56,12 @@ import {
   canPlayWorldCupKo,
   categoryAbove,
   categoryBelow,
+  clubContract,
   cupById,
   DRAW_REWARD_RATIO,
   emptySeason,
   fixturesForMonth,
+  isStudentCategory,
   judgeSeason,
   leagueOf,
   LOSS_REWARD_RATIO,
@@ -4951,7 +4953,8 @@ export default function App() {
       // 1試合から得るものを2倍にする形で同じ意味を残す。
       const isBtBannedHere = s.activeChallenge === 'ch_no_memory' || s.activeChallenge === 'ch_ascetic_god';
       const denseMult = !isBtBannedHere && s.breakthroughs?.dense_schedule ? 2 : 1;
-      const moneyScale = MATCH_MONEY_SCALE * denseMult;
+      // 学生年代は試合でお金が入らない（月のお小遣いだけ。本人指示 2026-12-04）
+      const moneyScale = isStudentCategory(s.categoryId) ? 0 : MATCH_MONEY_SCALE * denseMult;
       const gainScale = MATCH_GAIN_SCALE * denseMult;
       // 出場数・勝利数などの通算（ゲノムの条件）は、期待値が gainScale になるよう
       // この試合を「数えるか」を1回だけ抽選する。表示は整数のまま保てる。
@@ -5400,7 +5403,7 @@ export default function App() {
           myG,
           myA,
           rewardG,
-          note: `${matchLabel} 勝利（${s.winStreak}連勝） +${formatYen(rewardG)}`
+          note: `${matchLabel} 勝利（${s.winStreak}連勝）${rewardG > 0 ? ` 勝利給 +${formatYen(rewardG)}` : ''}`
         };
 
         // ハイライトは MOM の試合だけ書き換える。ログには出さない（月のまとめに入る）
@@ -5432,7 +5435,7 @@ export default function App() {
           myG,
           myA,
           rewardG,
-          note: `${matchLabel} 引き分け +${formatYen(rewardG)}`
+          note: `${matchLabel} 引き分け${rewardG > 0 ? ` +${formatYen(rewardG)}` : ''}`
         };
       } else {
         s.winStreak = 0;
@@ -5474,7 +5477,8 @@ export default function App() {
       // 上位転生の条件判定に使う（寿命で引退したあとでも転生できるように）
       s.peakCategoryId = Math.max(s.peakCategoryId || 0, i);
       s.clubName = nextCat.clubDefault;
-      const bonus = Math.round(nextCat.baseReward * 1.6);
+      // 契約金。学生年代の移籍では出ない（お金は月のお小遣いだけ）
+      const bonus = isStudentCategory(i) ? 0 : Math.round(nextCat.baseReward * 1.6);
       s.money += bonus;
       if (i >= 9 && !s.achievements.includes('j_leaguer')) {
         s.achievements = [...s.achievements, 'j_leaguer'];
@@ -5513,11 +5517,16 @@ export default function App() {
         body = '以前にも見た景色だ。だが、あの頃より少しだけ周囲の動きがゆっくり見える。積み重ねた記憶が、確かに足元を支えている。';
       }
       if (via === 'points') s.promotedThisLife = true;
-      const msg = body ? `${head}${body}（祝儀 +${formatYen(bonus)}）` : `${head}（祝儀 +${formatYen(bonus)}）`;
+      const bonusText = bonus > 0 ? `（契約金 +${formatYen(bonus)}）` : '';
+      const msg = `${head}${body}${bonusText}`;
       s.storyFlavor = msg;
       addLogMsg(s, msg, 'levelup');
       if (!suppressToast) {
-        pushToast(firstPro ? `📝 初のプロ契約 ${nextCat.name}` : `📈 昇格 ${nextCat.name}`, `祝儀 +${formatYen(bonus)}`, 'amber');
+        pushToast(
+          firstPro ? `📝 初のプロ契約 ${nextCat.name}` : `📈 昇格 ${nextCat.name}`,
+          bonus > 0 ? `契約金 +${formatYen(bonus)}` : nextCat.clubDefault,
+          'amber'
+        );
       }
     },
     [pushToast]
@@ -5932,6 +5941,9 @@ export default function App() {
           assists: (newState.assists || 0) - prevMark.assists,
           cleanSheets: (newState.cleanSheets || 0) - prevMark.cleanSheets,
           rating: Number(getTotalRating(newState).toFixed(1)),
+          // v0.7: その年のクラブからの収入（年俸／お小遣い）
+          salaryKind: newState.contract?.kind || null,
+          salary: newState.contract?.annual ?? null,
           // v0.7: チームのリーグ戦成績（ベンチの試合も含む）
           points: newState.season?.catId === newState.categoryId ? newState.season.points : null,
           record:
@@ -7101,6 +7113,25 @@ export default function App() {
           }
         }
       }
+
+      // クラブから入るお金。学生はお小遣い（仕送り）、社会人リーグ以上は年俸の月割り。
+      // シーズン（年齢）かカテゴリが変わったら契約を決め直す（src/data/seasonCalendar.js）
+      if (
+        !newState.contract ||
+        newState.contract.catId !== newState.categoryId ||
+        newState.contract.age !== newState.age
+      ) {
+        const cc = CATEGORIES[newState.categoryId];
+        newState.contract = clubContract({
+          catId: newState.categoryId,
+          age: newState.age,
+          baseReward: cc?.baseReward,
+          rating: getTotalRating(newState),
+          reqRating: cc?.reqRating,
+          lastSeason: newState.lastSeason
+        });
+      }
+      newState.money += newState.contract.monthly;
 
       // 公式戦。v0.7 から年間カレンダーどおり月に数試合（src/data/seasonCalendar.js）。
       // v0.6 までは2ヶ月に1試合で、6月と12月がカップ戦だった。
@@ -9483,6 +9514,20 @@ ${activeChObj.rewardText}`}
         <span className="text-amber-300" title="所持資金">
           💰{formatYen(gameState.money)}
         </span>
+        {gameState.contract && (
+          <span
+            className="text-amber-200/80"
+            title={
+              gameState.contract.kind === '年俸'
+                ? '年俸。毎年1月に、昨季の勝点とチーム内の序列で決め直す。試合で入るのは勝利給だけ'
+                : '学生のうちは試合の結果に関係なく、毎月決まった額だけ入る'
+            }
+          >
+            {gameState.contract.kind === '年俸'
+              ? `年俸${formatYen(gameState.contract.annual)}`
+              : `${gameState.contract.kind} 月${formatYen(gameState.contract.monthly)}`}
+          </span>
+        )}
         {/* v0.7: 数字も周回ごとに増える。1周目は資金だけ（確信=3周目 / ファン=9周目 / 結晶=2周目） */}
         {canConviction && (
           <span className="text-sky-300" title="確信">
@@ -12208,6 +12253,8 @@ ${activeChObj.rewardText}`}
                               <th className="px-1 py-0.5 text-right">G</th>
                               <th className="px-1 py-0.5 text-right">A</th>
                               <th className="px-1 py-0.5 text-right">無</th>
+                              <th className="px-1 py-0.5 text-right">勝点</th>
+                              <th className="px-1 py-0.5 text-right">年俸</th>
                               <th className="px-1 py-0.5 text-right">総合</th>
                             </tr>
                           </thead>
@@ -12236,6 +12283,17 @@ ${activeChObj.rewardText}`}
                                   </td>
                                   <td className="px-1 py-0.5 text-right text-emerald-200">
                                     {formatNum(s.cleanSheets)}
+                                  </td>
+                                  <td className="px-1 py-0.5 text-right">{s.points ?? '-'}</td>
+                                  <td
+                                    className="px-1 py-0.5 text-right text-amber-200"
+                                    title={s.salaryKind || ''}
+                                  >
+                                    {s.salary != null
+                                      ? s.salaryKind === '年俸'
+                                        ? formatYen(s.salary)
+                                        : `(${formatYen(s.salary)})`
+                                      : '-'}
                                   </td>
                                   <td className="px-1 py-0.5 text-right">{formatNum(s.rating, 1)}</td>
                                 </tr>

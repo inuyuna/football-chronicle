@@ -13,7 +13,11 @@
 // ---- 1試合あたりの係数（spec5 §2-1-3） ----
 // 年6試合（2ヶ月に1回）から、リーグ戦だけで年12〜38試合に増える。
 // 1試合あたりの獲得量をこの係数で割り引いてインフレを止める。
-export const MATCH_MONEY_SCALE = 0.3; // 賞金
+//
+// 賞金は仕様では×0.30だったが、お金の柱を「年俸」に移したので（下）、
+// 試合で入るのは勝利給だけにして×0.12 まで下げた（本人指示 2026-12-04
+// 「金銭取得のインフレが起こるのはまあ仕方ないが、うまくコントロールを」）。
+export const MATCH_MONEY_SCALE = 0.12; // 勝利給
 export const MATCH_GAIN_SCALE = 0.35; // 確信・ファン・ゲノムの出場数・ZONE
 // 勝ち・引き分け・負けの賞金比率。負けは0（spec5 §2-1-3）
 export const DRAW_REWARD_RATIO = 0.3;
@@ -304,4 +308,43 @@ export function benchResult(rand) {
   if (rand < 0.4) return { res: 'W', gf: 1, ga: 0 };
   if (rand < 0.67) return { res: 'D', gf: 1, ga: 1 };
   return { res: 'L', gf: 0, ga: 1 };
+}
+
+// ---- クラブから入るお金（本人指示 2026-12-04） ----
+// 「年俸の欄も欲しい」「少年、中高生のうちは試合結果とかに関わらず『月のお小遣い』の扱いで」
+//
+// 学生年代（キッズ〜大学）: 毎月決まった額。試合の勝ち負けでは1円も変わらない。大学だけ「仕送り」と呼ぶ。
+// 社会人リーグ以上: 年俸。毎年1月（またはカテゴリが変わったとき）に決め直し、月割りで入る。
+//   年俸 = カテゴリの基準額 × (1 + 4 × 昨季の勝点率) × 序列
+//   勝点率 = 勝点 ÷ (3 × 試合数)。初年度・カテゴリが変わった年は 0.5 とみなす。
+//   序列: スタメン（要求の95%以上）1.0 / ベンチ 0.6 / 補欠 0.3
+// 試合で入るのは勝利給（上の MATCH_MONEY_SCALE）だけ。
+export const STUDENT_MAX_CAT = 6;
+export const ALLOWANCE_RATIO = 0.4; // 1ヶ月あたり、カテゴリ基準額の4割
+export const isStudentCategory = (catId) => catId <= STUDENT_MAX_CAT;
+export const monthlyAllowance = (baseReward) => Math.round((baseReward || 0) * ALLOWANCE_RATIO);
+
+export function salaryRole(rating, reqRating) {
+  const ratio = rating / Math.max(3, reqRating || 0);
+  if (ratio >= 0.95) return 1;
+  if (ratio >= 0.72) return 0.6;
+  return 0.3;
+}
+
+export function annualSalary({ catId, baseReward, rating, reqRating, lastSeason }) {
+  let perf = 0.5;
+  if (lastSeason && lastSeason.catId === catId && lastSeason.played >= 6) {
+    perf = Math.max(0, Math.min(1, lastSeason.points / (3 * lastSeason.played)));
+  }
+  return Math.round((baseReward || 0) * (1 + 4 * perf) * salaryRole(rating, reqRating));
+}
+
+// その月にクラブから入るお金の契約。age（＝シーズン）とカテゴリが変わったら決め直す
+export function clubContract({ catId, age, baseReward, rating, reqRating, lastSeason }) {
+  if (isStudentCategory(catId)) {
+    const monthly = monthlyAllowance(baseReward);
+    return { catId, age, kind: catId === STUDENT_MAX_CAT ? '仕送り' : 'お小遣い', monthly, annual: monthly * 12 };
+  }
+  const annual = annualSalary({ catId, baseReward, rating, reqRating, lastSeason });
+  return { catId, age, kind: '年俸', monthly: Math.round(annual / 12), annual };
 }

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  annualSalary,
   appearanceChance,
+  clubContract,
   applyCupResult,
   applyWorldCupGroup,
   canPlayCupRound,
@@ -162,5 +164,31 @@ describe('ベンチ', () => {
     expect(appearanceChance(100, 100)).toBe(1);
     expect(appearanceChance(80, 100)).toBe(0.5);
     expect(appearanceChance(50, 100)).toBe(0.15);
+  });
+});
+
+describe('クラブから入るお金（本人指示 2026-12-04）', () => {
+  it('学生は試合結果に関係なく月のお小遣い。大学は仕送り', () => {
+    const kids = clubContract({ catId: 0, age: 6, baseReward: 800, rating: 1, reqRating: 0 });
+    expect(kids.kind).toBe('お小遣い');
+    expect(kids.monthly).toBe(320);
+    expect(clubContract({ catId: 6, age: 20, baseReward: 14500, rating: 1, reqRating: 58 }).kind).toBe('仕送り');
+  });
+
+  it('年俸は昨季の勝点率で決まる。負け続けた選手は基準額どまり', () => {
+    const base = { catId: 9, baseReward: 85000, rating: 200, reqRating: 195 };
+    const loser = annualSalary({ ...base, lastSeason: { catId: 9, played: 38, points: 3 } });
+    const winner = annualSalary({ ...base, lastSeason: { catId: 9, played: 38, points: 100 } });
+    const fresh = annualSalary({ ...base, lastSeason: { catId: 8, played: 30, points: 80 } });
+    expect(loser).toBeLessThan(85000 * 1.2);
+    expect(winner).toBeGreaterThan(85000 * 4.4);
+    // 上がったばかりの年は勝点率0.5扱い
+    expect(fresh).toBe(85000 * 3);
+  });
+
+  it('ベンチ・補欠は年俸が下がる', () => {
+    const base = { catId: 9, baseReward: 85000, lastSeason: null };
+    expect(annualSalary({ ...base, rating: 150, reqRating: 195 })).toBe(Math.round(85000 * 3 * 0.6));
+    expect(annualSalary({ ...base, rating: 100, reqRating: 195 })).toBe(Math.round(85000 * 3 * 0.3));
   });
 });
