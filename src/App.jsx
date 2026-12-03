@@ -3004,6 +3004,33 @@ const clampEquippedLists = (s) => {
 };
 
 // --- 個別能力上限計算（「頭脳は大人・体は子供」年齢発育リミッター搭載＆100周目バランス） ---
+// 年齢による上限の倍率の節目 [年齢, 倍率]。節目の間は直線でつなぐ
+const BODY_CAP_CURVE = [
+  [5, 0.14],
+  [8, 0.2],
+  [12, 0.36],
+  [15, 0.65],
+  [18, 1.0]
+];
+const BRAIN_CAP_CURVE = [
+  [6, 0.72],
+  [12, 0.85],
+  [15, 1.0]
+];
+const interpAge = (age, curve) => {
+  if (age <= curve[0][0]) return curve[0][1];
+  for (let i = 1; i < curve.length; i++) {
+    const [a1, v1] = curve[i];
+    if (age < a1) {
+      const [a0, v0] = curve[i - 1];
+      return v0 + ((v1 - v0) * (age - a0)) / (a1 - a0);
+    }
+  }
+  return curve[curve.length - 1][1];
+};
+// 上限の計算に使う、月を含んだ年齢。1月が誕生月なので、1月で ちょうど age 歳
+const capAgeOf = (s) => (s?.age || 5) + Math.max(0, Math.min(11, (s?.month || 1) - 1)) / 12;
+
 const computeIndividualStatCaps = (
   generation,
   legacyUpgrades = {},
@@ -3199,8 +3226,12 @@ const computeIndividualStatCaps = (
   // 頭: 記憶は持ち越せる。第2段階で年齢の制約が完全に外れる
   const bodyEase = Math.min(0.25, (ascensionCount || 0) * 0.09);
   const brainEase = Math.min(1, (ascensionCount || 0) / 2);
-  const bodyBase = age >= 18 ? 1.0 : age >= 15 ? 0.65 : age >= 12 ? 0.36 : age >= 8 ? 0.2 : 0.14;
-  const brainBase = age >= 15 ? 1.0 : age >= 12 ? 0.85 : 0.72;
+  //
+  // v0.7.1: 誕生日に段で上がるのをやめ、月齢でなめらかに上げる（Gemini 第5回答 §3-2。オーナーの
+  // 「1歳年取ったらいきなり器が増えるの変だね。1ヶ月ごとにちょっとずつ増やす？」）。
+  // 各段の始まりの年齢では v0.7.0 と同じ値で、その間を直線でつなぐ。age は月を含んだ年齢（capAgeOf）。
+  const bodyBase = interpAge(age, BODY_CAP_CURVE);
+  const brainBase = interpAge(age, BRAIN_CAP_CURVE);
   const bodyGrowthLimiter = bodyBase + (1 - bodyBase) * bodyEase;
   const brainLimiter = brainBase + (1 - brainBase) * brainEase;
 
@@ -4241,7 +4272,7 @@ export default function App() {
           parsed.completedChallenges || [],
           parsed.activeChallenge || null,
           parsed.protegeBonds || {},
-          parsed.age || 5
+          capAgeOf(parsed)
         )
       };
       clampEquippedLists(merged);
@@ -4711,7 +4742,7 @@ export default function App() {
         s.completedChallenges,
         s.activeChallenge,
         s.protegeBonds,
-        s.age
+        capAgeOf(s)
       );
     },
     [pushToast, addZoneCharge]
@@ -6063,8 +6094,8 @@ export default function App() {
       }
 
 
-      // 誕生月ごとに年齢上限リミッター再計算
-      if (birthdayTriggered) {
+      // 年齢による上限は毎月計算し直す（v0.7.1。それまでは誕生月だけで、1月に段で上がっていた）
+      {
         newState.statCaps = computeIndividualStatCaps(
           newState.generation,
           newState.legacyUpgrades,
@@ -6084,7 +6115,7 @@ export default function App() {
           newState.completedChallenges,
           newState.activeChallenge,
           newState.protegeBonds,
-          newState.age
+          capAgeOf(newState)
         );
       }
 
@@ -7817,7 +7848,7 @@ export default function App() {
         next.completedChallenges,
         next.activeChallenge,
         next.protegeBonds,
-        next.age
+        capAgeOf(next)
       );
       addLogMsg(next, `🏛️【青空FC財団】「${label}」Lv.${calc.nextLv}（+${calc.count}Lv）`, 'info');
       return next;
@@ -8206,7 +8237,7 @@ export default function App() {
           prev.completedChallenges,
           prev.activeChallenge,
           prev.protegeBonds,
-          prev.age
+          capAgeOf(prev)
         )
       };
       const msg = `🔄【コンバート】${POSITIONS[posId].name}として出場することにした。`;
@@ -8512,7 +8543,7 @@ export default function App() {
         prev.completedChallenges,
         prev.activeChallenge,
         prev.protegeBonds,
-        prev.age
+        capAgeOf(prev)
       );
 
       const nextQol = {
@@ -8580,7 +8611,7 @@ export default function App() {
         prev.completedChallenges,
         prev.activeChallenge,
         prev.protegeBonds,
-        prev.age
+        capAgeOf(prev)
       );
 
       const next = {
