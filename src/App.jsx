@@ -222,6 +222,8 @@ const markManualBuy = (prevMarks, id, lv) => ({
 // 自動購入がそのLvまで進んでよいか
 const autoBuyAllowed = (s, id, nextLv) => (s.manualBuyMax?.[id] || 0) >= nextLv;
 
+// 確信の値段は v0.7.1 で 1/4 にした（18/24/32 → 5/6/8）。前の人生の記憶を思い出すだけなので、
+// 確信より資金で払うもの（オーナー「確信ポイントが足りなくて仮想通貨の知識とかが買えなさそう」・Gemini 第5回答 §3-5）
 const FORESIGHT_DEF = [
   {
     id: 'prophecyLv',
@@ -229,7 +231,7 @@ const FORESIGHT_DEF = [
     icon: '🐎',
     short: '大穴的中イベントの配当 +6,500円/Lv',
     baseG: 22000,
-    basePt: 18,
+    basePt: 5,
     growth: 1.72,
     maxLv: 20
   },
@@ -239,7 +241,7 @@ const FORESIGHT_DEF = [
     icon: '📈',
     short: '毎月の配当収入 +9,000円/Lv',
     baseG: 45000,
-    basePt: 24,
+    basePt: 6,
     growth: 1.78,
     maxLv: 20
   },
@@ -249,7 +251,7 @@ const FORESIGHT_DEF = [
     icon: '🪙',
     short: '年俸 +7%/Lv（上がり幅が大きい）',
     baseG: 90000,
-    basePt: 32,
+    basePt: 8,
     growth: 1.95,
     maxLv: 20
   }
@@ -1111,13 +1113,14 @@ const PARTNER_TYPES = {
 };
 
 // --- 趣味定義（4種・頭の中の知識・技能なのでタイムリープ後も永続保持！・円単位コスト） ---
+// 確信の値段は v0.7.1 で 1/4 にした（FORESIGHT_DEF と同じ理由）
 const HOBBIES_DEF = [
   {
     id: 'chess',
     name: 'チェス（盤面俯瞰力）',
     minAge: 10,
     baseG: 14000,
-    basePt: 90,
+    basePt: 22,
     growth: 2.0,
     maxLv: 5,
     short: '戦術成長+5% & 確信+7%/Lv（記憶永続）'
@@ -1127,7 +1130,7 @@ const HOBBIES_DEF = [
     name: '栄養料理（セルフケア）',
     minAge: 12,
     baseG: 12000,
-    basePt: 55,
+    basePt: 14,
     growth: 1.95,
     maxLv: 5,
     short: '最大体力+8 & 自然回復+7%/Lv（記憶永続）'
@@ -1137,7 +1140,7 @@ const HOBBIES_DEF = [
     name: 'ゴルフ（集中＆メンタル）',
     minAge: 15,
     baseG: 18000,
-    basePt: 75,
+    basePt: 19,
     growth: 2.0,
     maxLv: 5,
     short: '最大精神+6 & 決定戦力+4%/Lv（記憶永続）'
@@ -1147,7 +1150,7 @@ const HOBBIES_DEF = [
     name: '名車コレクション知識',
     minAge: 18,
     baseG: 50000,
-    basePt: 150,
+    basePt: 38,
     growth: 2.2,
     maxLv: 5,
     short: '年俸+8% & ファン+12%/Lv（記憶永続）'
@@ -2966,6 +2969,13 @@ const computeMoneyMult = (s) => {
     (syns.some((x) => x.id === 'syn_hometown_hero') ? 1.35 : 1.0)
   );
 };
+
+// 既視感ボーナス。いまの進路での通算勝利数（周回をまたいで数える careerPathWins）が多いほど、
+// 試合で得る確信が増える。400勝で2倍が上限（オーナー「確信ポイントが足りなくて仮想通貨の知識とかが
+// 買えなさそう」・Gemini 第5回答 §3-5）。Gemini 案は「カテゴリの経験試合数」だったが、
+// 周回をまたいで数えている進路の勝利数で代用した
+const DEJA_VU_FULL_WINS = 400;
+const dejaVuMult = (s) => 1 + Math.min(1, ((s.careerPathWins || {})[s.careerPath] || 0) / DEJA_VU_FULL_WINS);
 
 // 今シーズンの勝利給の合計（資金の説明に出す）。シーズンの切り替えは月の年俸のところでする
 const addSeasonBonus = (s, amount) => {
@@ -5381,7 +5391,9 @@ export default function App() {
       // 試合に出ること自体が戦術眼の経験になる。
       // 確信の供給が練習とスクール巡業に偏っていて、
       // 巡業を回さないと道具も施設も買えない状態になっていたため。
-      const matchTacticsGain = (1.8 + s.categoryId * 1.4) * (isWin ? 1.6 : isDraw ? 1.2 : 1.0) * gainScale;
+      // 既視感ボーナス（v0.7.1・Gemini 第5回答 §3-5）: 同じ進路を何度も歩いた分だけ、どうすればいいかが分かる
+      const matchTacticsGain =
+        (1.8 + s.categoryId * 1.4) * (isWin ? 1.6 : isDraw ? 1.2 : 1.0) * gainScale * dejaVuMult(s);
       s.tactics = Number((s.tactics + matchTacticsGain).toFixed(1));
       if (counted) s.careerPosMatches[s.position] = (s.careerPosMatches[s.position] || 0) + 1;
 
@@ -9763,7 +9775,10 @@ ${activeChObj.rewardText}`}
           )}
           {/* v0.7: 数字も周回ごとに増える。1周目は資金だけ（確信=3周目 / ファン=9周目 / 結晶=2周目） */}
           {canConviction && (
-            <span className="whitespace-nowrap text-sky-300" title="確信。練習と試合で貯まり、道具やブレイクスルーの購入に使う">
+            <span
+              className="whitespace-nowrap text-sky-300"
+              title={`確信。練習と試合で貯まり、道具やブレイクスルーの購入に使う。既視感ボーナス ×${dejaVuMult(gameState).toFixed(2)}（いまの進路で通算${formatNum((gameState.careerPathWins || {})[gameState.careerPath] || 0)}勝。${DEJA_VU_FULL_WINS}勝で試合の確信が2倍）`}
+            >
               確信: {formatNum(gameState.tactics)}
             </span>
           )}
