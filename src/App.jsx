@@ -8,7 +8,6 @@ import {
   Users,
   Globe,
   Crown,
-  BookOpen,
   Sparkles,
   Award,
   Shield,
@@ -50,7 +49,7 @@ const LEGACY_SAVE_KEYS = [
   'football_chronicle_v14_save',
   'football_chronicle_v13_save'
 ];
-const CURRENT_TUTORIAL_VERSION = 12;
+const CURRENT_TUTORIAL_VERSION = 13;
 
 // 周回ごとに能力上限の土台が何倍になるか。
 //
@@ -3314,7 +3313,21 @@ const getDrillEffectiveStats = (s, drill) => {
   const overRatio = overCapRatio(hasBreak, ch4OverMult) * diminishing;
   const estDelta = isCapped ? baseUnit * overRatio : baseUnit;
 
-  return { effStam, effMent, estDelta, mLv, reps };
+  // 殿堂・統計タブの「倍率の内訳」用（v0.6）。値を並べるだけで、計算には使わない
+  const breakdown = {
+    raw: rawGlobalMult,
+    stageMult: stage.growthMult,
+    softcapped: softcap(rawGlobalMult, GROWTH_SOFTCAP.threshold, GROWTH_SOFTCAP.strength),
+    hoard: legacyHoardMult(s.legacyPoints),
+    chPenalty: chGrowthPenaltyUi,
+    specMult,
+    masteryBonus,
+    firstGenScale,
+    reps,
+    overRatio: isCapped ? overRatio : 1
+  };
+
+  return { effStam, effMent, estDelta, mLv, reps, breakdown };
 };
 
 // --- AI練習メニュー自動切替用：最適リスト算出 ---
@@ -4096,7 +4109,8 @@ export default function App() {
   const [genomeSubTab, setGenomeSubTab] = useState('active');
   const [leapSubTab, setLeapSubTab] = useState('crystal');
   const [buyAmount, setBuyAmount] = useState(1);
-  const [showLogDrawer, setShowLogDrawer] = useState(false);
+  // [⚙ 方針・自動化] ドロワー。年代記は左カラムに常設したので、開閉はこちらに使う（v0.6）
+  const [showPolicyDrawer, setShowPolicyDrawer] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
   const [tutorialModalOpen, setTutorialModalOpen] = useState(() => initialBootInfo.showUpdateTutorial);
   const [saveTransferText, setSaveTransferText] = useState('');
@@ -5094,6 +5108,32 @@ export default function App() {
       let oppXg = 1.2 / Math.pow(Math.max(0.35, ratio), 1.12);
       if (traits.includes('trait_gk')) oppXg *= 0.85;
       oppXg = Math.min(4.6, Math.max(0.08, oppXg));
+
+      // 殿堂・統計タブの「倍率の内訳」用（v0.6）。値を並べるだけで、計算には使わない
+      s.lastPowerBreakdown = {
+        raw: rawGlobalPowerMult,
+        softcapped: softcap(rawGlobalPowerMult, POWER_SOFTCAP.threshold, POWER_SOFTCAP.strength),
+        hoard: legacyHoardMult(s.legacyPoints),
+        spec: specializationMult(s.stats),
+        chPenalty: chPowerPenalty,
+        global: globalPowerMult,
+        youthBrainEdge,
+        underdogBoost,
+        rawMyPower,
+        earlyGenScale,
+        myTeamPower,
+        oppChase: OPP_CHASE,
+        catOpp: cat.oppPower,
+        chaseOpp: rawMyPower * OPP_CHASE,
+        ratingOpp: rating * 0.5,
+        streakOppScale,
+        isCupMatch,
+        oppPower,
+        ratio,
+        myXg,
+        oppXg,
+        stamp: `${s.age}歳${s.month}月`
+      };
 
       const sampleGoals = (lam) => {
         const L = Math.exp(-lam);
@@ -8930,6 +8970,48 @@ export default function App() {
   };
 
 
+  // --- 左カラムの能力バー（v0.6）---
+  // 器（上限）の位置に縦線を引き、超えた部分は色を変える。
+  // 超過中の伸び率は applyStatGrowth と同じ式（src/lib/growth.js）で出す。
+  const statCapRows = [
+    { key: 'tec', label: '技術', color: 'text-sky-300', barColor: 'bg-sky-500' },
+    { key: 'phy', label: '身体', color: 'text-emerald-300', barColor: 'bg-emerald-500' },
+    { key: 'iq', label: '戦術', color: 'text-indigo-300', barColor: 'bg-indigo-500' },
+    { key: 'sht', label: '決定', color: 'text-rose-300', barColor: 'bg-rose-500' }
+  ].map((st) => {
+    const val = gameState.stats[st.key] || 0;
+    const cap = gameState.statCaps[st.key] || 10;
+    const over = val > cap;
+    // バーの全長は器の1.25倍。超過が大きければそこまで伸ばす
+    const scale = Math.max(cap * 1.25, val * 1.04, 1);
+    const capPct = (cap / scale) * 100;
+    const underPct = (Math.min(val, cap) / scale) * 100;
+    const overPct = over ? ((val - cap) / scale) * 100 : 0;
+    let effText = '';
+    if (over) {
+      const hasBreak = !isBtDisabledByCh && Boolean(gameState.breakthroughs?.limit_break_manual);
+      const ch4OverMult = gameState.completedChallenges?.includes('ch_half_cap') ? 2.5 : 1.0;
+      const eff = overCapRatio(hasBreak, ch4OverMult) * overCapDiminishing(val, cap);
+      effText = eff > 0 ? `1/${formatNum(Math.round(1 / eff))}` : '0';
+    }
+    return { ...st, val, cap, over, capPct, underPct, overPct, effText };
+  });
+
+  // 特化ボーナスの発動状況。式は specializationMult と同じ
+  const specNow = (() => {
+    const labels = { tec: '技術', phy: '身体', iq: '戦術', sht: '決定' };
+    const keys = ['tec', 'phy', 'iq', 'sht'];
+    const vals = keys.map((k) => gameState.stats[k] || 0);
+    const top = Math.max(...vals);
+    const rest = vals.reduce((a, b) => a + b, 0) - top;
+    const ratio = rest > 0 ? top / (rest / 3) : 1;
+    return {
+      bonus: specializationMult(gameState.stats) - 1,
+      ratio,
+      label: labels[keys[vals.indexOf(top)]]
+    };
+  })();
+
   return (
     <div className="min-h-screen md:h-screen bg-slate-950 text-slate-200 flex flex-col font-sans select-none overflow-x-hidden md:overflow-hidden">
       {/* ================= ヘッダーバー（2x / 4x / 8x対応） ================= */}
@@ -8966,7 +9048,6 @@ ${activeChObj.rewardText}`}
             </span>
           )}
           <span className="font-bold text-xs text-slate-100 truncate">{gameState.playerName}</span>
-          <span className="text-[10px] font-mono text-sky-300 shrink-0">[{gameState.position}]</span>
           <span className={`hidden sm:inline font-mono text-[8.5px] font-bold px-1.5 py-0.2 border shrink-0 ${unrivaledRank.badge}`}>
             🌟 {unrivaledRank.title}
           </span>
@@ -9012,23 +9093,18 @@ ${activeChObj.rewardText}`}
             </button>
           ))}
           <button
-            onClick={() => setShowLogDrawer((v) => !v)}
-            className={`px-1.5 py-0.5 text-[10px] font-mono border cursor-pointer flex items-center gap-0.5 ${
-              showLogDrawer
-                ? 'bg-amber-900/70 border-amber-500 text-amber-200'
-                : 'bg-slate-950 border-slate-700 text-slate-300 hover:text-white'
-            }`}
-            title="選手年代記ログを表示/非表示"
+            onClick={() => setShowPolicyDrawer(true)}
+            className="px-1.5 py-0.5 text-[10px] border cursor-pointer flex items-center gap-0.5 bg-slate-950 border-sky-700 text-sky-200 hover:text-white"
+            title="自動化と、あらかじめ決めておく方針"
           >
-            <BookOpen size={11} />
-            <span className="hidden sm:inline">年代記</span>
+            ⚙<span className="hidden sm:inline">方針・自動化</span>
           </button>
           <button
             onClick={() => setTutorialModalOpen(true)}
             className="px-1.5 py-0.5 text-[9.5px] font-mono bg-indigo-950 border border-indigo-600 text-indigo-200 hover:text-white cursor-pointer"
-            title="v0.5 ガイドを表示"
+            title="v0.6 ガイドを表示"
           >
-            v0.5
+            v0.6
           </button>
           <button
             onClick={() => {
@@ -9044,21 +9120,34 @@ ${activeChObj.rewardText}`}
       </header>
 
       {/* =================
-          いまの状況をひとまとめにした帯。
-          本人の要望（2026-11-20）:
-            「今のポジション、今の人生での勝利数やゴール数、今のカテゴリ、
-              チーム名など、重要な要素を分かりやすく一か所にまとめたい」
-          左ペインに散らばっていたので、1行で全部見えるようにした。
+          トップバー2段目：いまの人生の数字は、すべてここにだけ出す（v0.6）。
+          v0.35 で足した「現在地の帯」と、左カラムの資金・確信・ファン・年齢・所属・結晶が
+          同じ数字を二重に出していた。左カラムは体と能力とログに絞った。
           ================= */}
-      <div className="shrink-0 bg-slate-950 border-b border-slate-800 px-2 py-1 flex items-center gap-2 overflow-x-auto text-[10px] font-mono whitespace-nowrap">
+      <div className="shrink-0 bg-slate-950 border-b border-slate-800 px-2 py-1 flex items-center gap-2 overflow-x-auto text-[10px] font-mono whitespace-nowrap tabular-nums">
         <span className="text-amber-300 font-bold">
           {gameState.age}歳{gameState.month}月
         </span>
+        <span className="text-slate-500">
+          (引退{gameState.maxRetireAge}歳{stage.isDecay ? '・衰え中' : ''})
+        </span>
+        <span className={`px-1 border text-[8.5px] font-bold ${condition.badge}`}>{condition.label}</span>
+        <span className="text-indigo-300">Lv.{gameState.level}</span>
         <span className="text-slate-600">/</span>
-        <span className="text-sky-300">{CATEGORIES[gameState.categoryId].name}</span>
-        <span className="text-slate-300">{gameState.clubName}</span>
+        <span className="text-sky-300 font-bold">{currentCat.name}</span>
+        <span className="text-slate-300">{gameState.clubName || currentCat.clubDefault}</span>
+        {nextCat && (
+          <span className="text-slate-500">
+            次:{nextCat.name} 総合{formatNum(nextCat.reqRating)}
+          </span>
+        )}
         <span className="text-slate-600">/</span>
         <span className="text-emerald-300 font-bold">{gameState.position}</span>
+        <span className="text-slate-600">/</span>
+        <span className="text-slate-200">
+          総合 <span className="text-white font-bold">{formatNum(rating, 1)}</span>
+          <span className="text-slate-500"> (最高{formatNum(gameState.peakRatingReached || 0, 1)})</span>
+        </span>
         <span className="text-slate-600">/</span>
         <span className="text-slate-300">
           {formatNum(gameState.matchesPlayed)}試合
@@ -9067,90 +9156,26 @@ ${activeChObj.rewardText}`}
           <span className="text-indigo-200"> {formatNum(gameState.assists)}A</span>
         </span>
         <span className="text-slate-600">/</span>
-        <span className="text-slate-200">
-          総合 <span className="text-white font-bold">{formatNum(rating, 1)}</span>
-          <span className="text-slate-500"> (最高{formatNum(gameState.peakRatingReached || 0, 1)})</span>
+        <span className="text-amber-300" title="所持資金">
+          💰{formatYen(gameState.money)}
         </span>
-        {activeChObj && (
-          <>
-            <span className="text-slate-600">/</span>
-            <span
-              className={activeChDone ? 'text-emerald-300 font-bold' : 'text-rose-300'}
-              title={`${activeChObj.ruleText}\n${activeChObj.goalText}`}
-            >
-              縛り{activeChObj.code}:{' '}
-              {activeChCleared
-                ? '制覇済'
-                : activeChDone
-                  ? '条件達成'
-                  : (activeChObj.goalText || '').replace(/^目標：/, '')}
-            </span>
-          </>
-        )}
-        {gameState.life?.married && (
-          <>
-            <span className="text-slate-600">/</span>
-            <span className="text-pink-300">
-              {PARTNER_TYPES[gameState.life.partnerType]?.name || '既婚'}
-            </span>
-          </>
-        )}
-        {activeProtegeObj && (
-          <>
-            <span className="text-slate-600">/</span>
-            <span className="text-sky-200">
-              弟子 {activeProtegeObj.name}（絆{gameState.protege?.bondLv || 1}）
-            </span>
-          </>
-        )}
+        <span className="text-sky-300" title="確信">
+          🧠{formatNum(gameState.tactics)}
+        </span>
+        <span className="text-emerald-300" title={`ファン（${fanRank.title}）`}>
+          📣{formatNum(gameState.fans)}
+        </span>
+        <span className="text-purple-300" title="継承結晶（カッコ内はいまタイムリープしたときの獲得量）">
+          💎{formatNum(gameState.legacyPoints)}
+          <span className="text-emerald-400">(+{formatNum(legacyGain)})</span>
+        </span>
       </div>
 
       {/* ================= メインコンテンツ（1画面完全完結設計） ================= */}
       <div className="flex-1 min-h-0 flex flex-col md:flex-row gap-1 p-1 overflow-y-auto md:overflow-hidden">
-        {/* ---------- 左ペイン：重要資産(円・確信・ファン)最上部配置＋選手情報＋物語＋人間関係 ---------- */}
-        <aside className="md:w-72 lg:w-80 shrink-0 bg-slate-900/90 border border-slate-800 p-1.5 flex flex-col justify-between gap-1 md:overflow-hidden">
-          <div className="space-y-1">
-            {/* 左上最上部：重要要素エリア（資金[円]・確信・ファン） */}
-            <div className="grid grid-cols-3 gap-1 text-center tabular-nums">
-              <div className="bg-slate-950 border border-amber-700/70 py-0.5 px-1 min-w-0">
-                <div className="text-[7.5px] text-amber-400/90 font-bold">所持資金</div>
-                <div className="font-mono text-[10px] font-extrabold text-amber-300 truncate">
-                  {formatYen(gameState.money)}
-                </div>
-              </div>
-              <div className="bg-slate-950 border border-sky-700/70 py-0.5 px-1 min-w-0">
-                <div className="text-[7.5px] text-sky-400/90 font-bold">確信</div>
-                <div className="font-mono text-[10px] font-extrabold text-sky-300 truncate">
-                  {formatNum(gameState.tactics)}
-                </div>
-              </div>
-              <div className="bg-slate-950 border border-emerald-700/70 py-0.5 px-1 min-w-0">
-                <div className="text-[7.5px] text-emerald-400/90 font-bold">ファン</div>
-                <div className="font-mono text-[10px] font-extrabold text-emerald-300 truncate">
-                  {formatNum(gameState.fans)}人
-                </div>
-              </div>
-            </div>
-
-            {/* 年齢・コンディション・自分の総合力 */}
-            <div className="bg-slate-950 border border-sky-800/80 px-2 py-1 flex items-center justify-between gap-1 tabular-nums">
-              <div className="flex items-center gap-1 min-w-0">
-                <span className="font-mono font-bold text-xs text-slate-100">
-                  {gameState.age}歳{gameState.month}月
-                </span>
-                <span className={`px-1 border text-[8px] font-bold shrink-0 ${condition.badge}`}>
-                  {condition.label}
-                </span>
-                <span className="font-mono text-[8.5px] text-indigo-300 shrink-0">Lv.{gameState.level}</span>
-              </div>
-              <div className="text-right shrink-0">
-                <span className="text-[8.5px] text-slate-400 mr-1">総合力</span>
-                <span className="font-mono text-sm font-extrabold text-sky-300 tracking-tight">
-                  {formatNum(rating, 1)}
-                </span>
-              </div>
-            </div>
-
+        {/* ---------- 左カラム：体と能力と、実況・年代記（v0.6） ---------- */}
+        <aside className="md:w-72 lg:w-80 shrink-0 bg-slate-900/90 border border-slate-800 p-1.5 flex flex-col gap-1 md:overflow-hidden">
+          <div className="shrink-0 space-y-1">
             {/* 🔥 自動ZONEゲージ */}
             <div
               className={`border px-2 py-0.5 text-[9px] tabular-nums ${
@@ -9176,27 +9201,19 @@ ${activeChObj.rewardText}`}
               </div>
             </div>
 
-            {/* 所属カテゴリ ＆ 所属クラブ名 ＋ 序列・身長・体力・精神 */}
-            <div className="bg-slate-950 border border-amber-700/60 p-1.5 text-[9.5px] space-y-1">
-              <div className="flex items-center justify-between gap-1">
-                <span className="text-[8px] px-1 bg-amber-950 border border-amber-600 text-amber-200 font-bold shrink-0">
-                  所属カテゴリ
-                </span>
-                <span className="font-bold text-amber-300 truncate">{currentCat.name}</span>
-              </div>
-              <div className="flex items-center justify-between gap-1">
-                <span className="text-[8.5px] text-sky-300 font-bold truncate">
-                  🏟️ {gameState.clubName || currentCat.clubDefault}
+            {/* 体と立場 */}
+            <div className="bg-slate-950 border border-slate-800 p-1.5 text-[9.5px] space-y-1">
+              <div className="flex items-center justify-between gap-1 text-[8.5px] text-slate-400 font-mono tabular-nums">
+                <span>
+                  身長 <strong className="text-slate-200">{currentHeight}cm</strong>
+                  {gameState.age < 18 ? '(発育中)' : ''}
                 </span>
                 <span className={`px-1 border text-[8px] font-bold shrink-0 ${squadRole.badge}`}>
                   {squadRole.title}
                 </span>
               </div>
-              <div className="flex items-center justify-between text-[8.5px] text-slate-400 font-mono tabular-nums">
-                <span>
-                  身長 <strong className="text-slate-200">{currentHeight}cm</strong>
-                  {gameState.age < 18 ? '(発育中)' : ''} / 📣 {fanRank.title}
-                </span>
+              <div className="flex items-center justify-between gap-1 text-[8.5px] text-slate-400">
+                <span className="shrink-0">📣 {fanRank.title}</span>
                 <span className="text-slate-300 truncate">{gameState.careerPathLabel}</span>
               </div>
               <div className="grid grid-cols-2 gap-1.5 pt-0.5 border-t border-slate-800/80">
@@ -9217,16 +9234,55 @@ ${activeChObj.rewardText}`}
               </div>
             </div>
 
-            {/* 📖 周囲の反応・物語（高さ固定2行レイアウト） */}
-            <div className="bg-indigo-950/35 border border-indigo-700/80 p-1.5 text-[9px] space-y-0.5">
-              <div className="flex items-center justify-between text-[8.5px] font-bold text-amber-300">
-                <span className="flex items-center gap-1">
-                  <MessageSquareQuote size={10} /> 周囲の反応・物語
+            {/* 能力：才能の器（上限）の位置に縦線を引く。器を超えた部分は色を変え、伸び率を出す */}
+            <div className="bg-slate-950 border border-slate-800 p-1.5 space-y-1 tabular-nums">
+              <div className="flex items-center justify-between text-[8.5px]">
+                <span className="font-bold text-slate-300">能力</span>
+                <span className="text-slate-500">
+                  <span className="text-white font-bold">│</span>＝才能の器
                 </span>
-                <span className={`px-1 border text-[8px] ${unrivaledRank.badge}`}>{unrivaledRank.title}</span>
               </div>
-              <div className="h-[28px] overflow-hidden">
-                <p className="text-slate-200 leading-[14px] line-clamp-2">{gameState.storyFlavor}</p>
+              {statCapRows.map((st) => (
+                <div key={st.key} className="space-y-0.5">
+                  <div className="flex items-center justify-between gap-1 text-[9px]">
+                    <span className="text-slate-400 shrink-0">{st.label}</span>
+                    <span className="font-mono truncate">
+                      <span className={`font-bold ${st.color}`}>{formatNum(st.val, st.val >= 1000 ? 0 : 1)}</span>
+                      <span className="text-slate-500"> / 器{formatNum(st.cap)}</span>
+                      {st.over && (
+                        <span className="text-amber-300 text-[8px]"> 超過中・伸び{st.effText}</span>
+                      )}
+                    </span>
+                  </div>
+                  <div className="relative w-full h-1.5 bg-slate-900 overflow-hidden">
+                    <div
+                      className={`absolute inset-y-0 left-0 ${st.barColor}`}
+                      style={{ width: `${st.underPct}%` }}
+                    />
+                    {st.over && (
+                      <div
+                        className="absolute inset-y-0 bg-amber-500/70"
+                        style={{ left: `${st.capPct}%`, width: `${st.overPct}%` }}
+                      />
+                    )}
+                    <div className="absolute inset-y-0 w-px bg-white" style={{ left: `${st.capPct}%` }} />
+                  </div>
+                </div>
+              ))}
+              <div
+                className="text-[8.5px] border-t border-slate-800/80 pt-0.5"
+                title="最大の能力が他3つの平均の何倍か。1.6倍を超えると効き始め、4倍で試合の戦力+45%"
+              >
+                {specNow.bonus > 0 ? (
+                  <span className="text-amber-300 font-bold">
+                    特化ボーナス 戦力+{formatNum(specNow.bonus * 100, 1)}% [{specNow.label}特化・他平均の
+                    {specNow.ratio.toFixed(2)}倍]
+                  </span>
+                ) : (
+                  <span className="text-slate-500">
+                    特化ボーナスなし（{specNow.label}が他平均の{specNow.ratio.toFixed(2)}倍。1.6倍超で発動）
+                  </span>
+                )}
               </div>
             </div>
 
@@ -9293,51 +9349,38 @@ ${activeChObj.rewardText}`}
                 </div>
               </div>
             </div>
-
-            {/* 4個人能力ボックス */}
-            <div className="grid grid-cols-4 md:grid-cols-2 gap-1">
-              {[
-                { key: 'tec', label: '技術', color: 'text-sky-300' },
-                { key: 'phy', label: '身体', color: 'text-emerald-300' },
-                { key: 'iq', label: '戦術', color: 'text-indigo-300' },
-                { key: 'sht', label: '決定', color: 'text-rose-300' }
-              ].map((st) => {
-                const val = gameState.stats[st.key] || 0;
-                const cap = gameState.statCaps[st.key] || 10;
-                const isCapped = val >= cap;
-                return (
-                  <div
-                    key={st.key}
-                    className={`bg-slate-950 border px-1.5 py-0.5 flex flex-col md:flex-row md:items-center justify-between gap-0.5 min-w-0 ${
-                      isCapped ? 'border-rose-800/80' : 'border-slate-800'
-                    }`}
-                  >
-                    <div className="flex items-center gap-0.5 shrink-0">
-                      <span className="text-[9px] text-slate-400">{st.label}</span>
-                      {isCapped && (
-                        <span className="text-[7px] px-0.5 bg-rose-950 text-rose-300 border border-rose-800 leading-tight">
-                          限
-                        </span>
-                      )}
-                    </div>
-                    <span className={`font-mono text-[10px] font-bold tabular-nums truncate ${st.color}`}>
-                      {formatNum(val, val >= 1000 ? 0 : 1)}
-                      <span className="text-[8px] text-slate-500 font-normal">/{formatNum(cap)}</span>
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
           </div>
 
-          {/* 左下：継承結晶フッター（通知が被らないよう右下配置に変更済み） */}
-          <div className="bg-purple-950/35 border border-purple-700/80 px-2 py-1 flex items-center justify-between text-[9.5px] tabular-nums">
-            <span className="text-purple-200">
-              継承結晶(引退:{gameState.maxRetireAge}歳{stage.isDecay ? '/衰え中' : ''})
-            </span>
-            <span className="font-mono font-bold text-purple-300">
-              💎 {formatNum(gameState.legacyPoints)} <span className="text-emerald-400">(+{formatNum(legacyGain)})</span>
-            </span>
+          {/* 📖 実況・年代記。周囲の反応はいちばん上に固定し、その下に出来事を新しい順で流す */}
+          <div className="flex-1 min-h-0 max-h-56 md:max-h-none bg-slate-950 border border-indigo-800/70 flex flex-col">
+            <div className="shrink-0 px-1.5 py-0.5 border-b border-slate-800 flex items-center gap-1 text-[8.5px] font-bold text-amber-300">
+              <MessageSquareQuote size={10} /> 実況・年代記
+            </div>
+            {/* 年代記の先頭と同じ文のときは二重に出さない */}
+            {gameState.storyFlavor && gameState.storyFlavor !== gameState.log?.[0]?.text && (
+              <p className="shrink-0 px-1.5 py-1 text-[9px] text-slate-200 leading-[14px] border-b border-slate-800 bg-indigo-950/35">
+                {gameState.storyFlavor}
+              </p>
+            )}
+            <div className="flex-1 min-h-0 overflow-y-auto p-1 space-y-1 text-[8.5px] text-left">
+              {gameState.log.map((entry) => (
+                <div
+                  key={entry.id}
+                  className={`border-l-2 pl-1.5 py-0.5 leading-snug ${
+                    entry.type === 'levelup'
+                      ? 'border-amber-400 text-amber-200 bg-amber-950/20'
+                      : entry.type === 'match'
+                        ? 'border-emerald-500 text-emerald-200'
+                        : entry.type === 'story'
+                          ? 'border-purple-400 text-purple-200 bg-purple-950/20'
+                          : 'border-slate-700 text-slate-400'
+                  }`}
+                >
+                  <span className="font-mono text-[8px] text-slate-500">[{entry.stamp}] </span>
+                  {entry.text}
+                </div>
+              ))}
+            </div>
           </div>
         </aside>
 
@@ -9466,20 +9509,21 @@ ${activeChObj.rewardText}`}
           <section className="flex-1 min-h-0 bg-slate-900 border border-slate-800 flex flex-col">
             <div className="shrink-0 flex border-b border-slate-800 bg-slate-950 text-[10px] font-bold overflow-x-auto">
               {[
+                // 目的別の6タブ（v0.6）。id は保存データ互換のため据え置き
                 { id: 'matches', label: '⚽ 試合・戦術' },
+                { id: 'upgrades', label: '🏋 育成・装備', show: gameState.unlocks.upgradesTab },
                 {
                   id: 'social',
                   // 未解放の機能名はタブに出さない（docs/GAME_DESIGN.md §21）
-                  label: `🤝 交流${canProtege ? '・師弟' : ''}${canCharm ? '・お守り' : ''}`
+                  label: `🤝 人脈${canHobby && gameState.unlocks.upgradesTab ? '・経営' : ''}`
                 },
-                { id: 'upgrades', label: '🛒 道具・投資・蒼空FC', show: gameState.unlocks.upgradesTab },
-                { id: 'genomes', label: `🧬 ゲノム(${totalGenomeCount})`, show: totalGenomeCount > 0 },
+                { id: 'genomes', label: `🧬 遺伝子(${totalGenomeCount})`, show: totalGenomeCount > 0 },
                 {
                   id: 'reincarnate',
-                  label: `⏳ タイムリープ(+${formatNum(legacyGain)})`,
+                  label: `⏳ 転生・試練(+${formatNum(legacyGain)})`,
                   show: gameState.unlocks.reincarnateTab
                 },
-                { id: 'hall', label: '🏆 殿堂・ED図鑑' }
+                { id: 'hall', label: '🏆 殿堂・統計' }
               ]
                 .filter((t) => t.show !== false)
                 .map((tab) => (
@@ -9533,24 +9577,12 @@ ${activeChObj.rewardText}`}
 
                     <div className="bg-slate-950 border border-slate-800 p-1.5 flex items-center justify-around text-center font-mono tabular-nums">
                       <div>
-                        <div className="text-[8px] text-slate-400">勝敗</div>
-                        <div className="font-bold text-slate-100">
-                          {gameState.wins}勝 / {gameState.matchesPlayed}戦
-                        </div>
+                        <div className="text-[8px] text-slate-400">MOM</div>
+                        <div className="font-bold text-amber-300">{formatNum(gameState.momCount)}回</div>
                       </div>
                       <div>
-                        <div className="text-[8px] text-slate-400">ゴール</div>
-                        <div className="font-bold text-emerald-300">{gameState.goals}G</div>
-                      </div>
-                      <div>
-                        <div className="text-[8px] text-slate-400">アシスト</div>
-                        <div className="font-bold text-sky-300">{gameState.assists}A</div>
-                      </div>
-                      <div>
-                        <div className="text-[8px] text-slate-400">MOM/カップ</div>
-                        <div className="font-bold text-amber-300">
-                          {gameState.momCount}/{gameState.cupsWon}
-                        </div>
+                        <div className="text-[8px] text-slate-400">カップ優勝</div>
+                        <div className="font-bold text-amber-300">{formatNum(gameState.cupsWon)}回</div>
                       </div>
                     </div>
                   </div>
@@ -10016,41 +10048,35 @@ ${activeChObj.rewardText}`}
               )}
 
               {/* ===== TAB 3: 投資・蒼空FC・永続知識（「未コンプのみ表示」フィルタ＆MAX一括対応！） ===== */}
-              {bottomTab === 'upgrades' && (
+              {(bottomTab === 'upgrades' || (bottomTab === 'social' && canHobby && gameState.unlocks.upgradesTab)) && (
                 <div className="space-y-1.5">
                   <div className="bg-slate-950 border border-slate-800 px-1.5 py-1 flex flex-wrap items-center justify-between gap-1 text-[9px]">
                     <div className="flex items-center gap-1">
-                      <button
-                        onClick={() => setInvestSubTab('gear')}
-                        className={`px-2 py-0.5 border font-bold cursor-pointer ${
-                          investSubTab === 'gear'
-                            ? 'bg-sky-900 border-sky-400 text-white'
-                            : 'bg-slate-900 border-slate-700 text-slate-400 hover:text-slate-200'
-                        }`}
-                      >
-                        🛒 道具・財団(今世)
-                      </button>
-                      <button
-                        onClick={() => setInvestSubTab('breakthrough')}
-                        className={`px-2 py-0.5 border font-bold cursor-pointer ${
-                          investSubTab === 'breakthrough'
-                            ? 'bg-amber-900 border-amber-400 text-white'
-                            : 'bg-slate-900 border-slate-700 text-slate-400 hover:text-slate-200'
-                        }`}
-                      >
-                        ⚡ 永続ブレイクスルー
-                      </button>
-                      {canHobby && (
-                        <button
-                          onClick={() => setInvestSubTab('club_hobby')}
-                          className={`px-2 py-0.5 border font-bold cursor-pointer ${
-                            investSubTab === 'club_hobby'
-                              ? 'bg-emerald-900 border-emerald-400 text-white'
-                              : 'bg-slate-900 border-slate-700 text-slate-400 hover:text-slate-200'
-                          }`}
-                        >
-                          🏟️ 蒼空FC・永続知識・予知
-                        </button>
+                      {bottomTab === 'upgrades' ? (
+                        <>
+                          <button
+                            onClick={() => setInvestSubTab('gear')}
+                            className={`px-2 py-0.5 border font-bold cursor-pointer ${
+                              investSubTab !== 'breakthrough'
+                                ? 'bg-sky-900 border-sky-400 text-white'
+                                : 'bg-slate-900 border-slate-700 text-slate-400 hover:text-slate-200'
+                            }`}
+                          >
+                            🛒 道具・財団(今世)
+                          </button>
+                          <button
+                            onClick={() => setInvestSubTab('breakthrough')}
+                            className={`px-2 py-0.5 border font-bold cursor-pointer ${
+                              investSubTab === 'breakthrough'
+                                ? 'bg-amber-900 border-amber-400 text-white'
+                                : 'bg-slate-900 border-slate-700 text-slate-400 hover:text-slate-200'
+                            }`}
+                          >
+                            ⚡ 永続ブレイクスルー
+                          </button>
+                        </>
+                      ) : (
+                        <span className="px-1 font-bold text-emerald-300">🏟️ 蒼空FC・永続知識・予知</span>
                       )}
                     </div>
 
@@ -10069,22 +10095,6 @@ ${activeChObj.rewardText}`}
                         />
                         未コンプのみ
                       </label>
-                      {(gameState.legacyUpgrades?.auto_gear_agent || 0) >= 1 && (
-                        <label className="flex items-center gap-0.5 text-[8.5px] text-sky-300 cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={gameState.qolToggles?.autoGearBuy !== false}
-                            onChange={(e) =>
-                              setGameState((p) => ({
-                                ...p,
-                                qolToggles: { ...p.qolToggles, autoGearBuy: e.target.checked }
-                              }))
-                            }
-                            className="accent-sky-400"
-                          />
-                          自動購入
-                        </label>
-                      )}
                       {[1, 10, 'max'].map((amt) => (
                         <button
                           key={String(amt)}
@@ -10101,7 +10111,7 @@ ${activeChObj.rewardText}`}
                     </div>
                   </div>
 
-                  {investSubTab === 'gear' && (
+                  {bottomTab === 'upgrades' && investSubTab !== 'breakthrough' && (
                     <div className="space-y-1.5">
                       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1">
                         {UPGRADES_DEF.filter((u) => {
@@ -10216,7 +10226,7 @@ ${activeChObj.rewardText}`}
                     </div>
                   )}
 
-                  {investSubTab === 'breakthrough' && (
+                  {bottomTab === 'upgrades' && investSubTab === 'breakthrough' && (
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1">
                       {BREAKTHROUGHS_DEF.filter((bt) => !hideCompleted || !gameState.breakthroughs?.[bt.id]).map((bt) => {
                         const unlocked = Boolean(gameState.breakthroughs?.[bt.id]);
@@ -10259,7 +10269,7 @@ ${activeChObj.rewardText}`}
                     </div>
                   )}
 
-                  {investSubTab === 'club_hobby' && canHobby && (
+                  {bottomTab === 'social' && canHobby && (
                     <div className="space-y-1.5">
                       {gameState.categoryId >= 12 ? (
                       <div className="bg-emerald-950/25 border border-emerald-700/80 p-1.5 space-y-1">
@@ -10577,23 +10587,14 @@ ${activeChObj.rewardText}`}
                       })}
                     </div>
 
-                    <label
-                      className="flex items-center gap-1 text-emerald-300 font-bold cursor-pointer"
-                      title="進路選択で止まらず、設定した方針で自動的に選びます（方針はシステム詳細の設定欄で切り替え）"
+                    <button
+                      type="button"
+                      onClick={() => setShowPolicyDrawer(true)}
+                      className="px-1.5 py-0.5 border border-emerald-700 text-emerald-300 font-bold cursor-pointer hover:text-white"
+                      title="進路の自動選択は［⚙ 方針・自動化］で切り替える"
                     >
-                      <input
-                        type="checkbox"
-                        checked={Boolean(gameState.qolToggles?.autoCareerPath)}
-                        onChange={(e) =>
-                          setGameState((p) => ({
-                            ...p,
-                            qolToggles: { ...p.qolToggles, autoCareerPath: e.target.checked }
-                          }))
-                        }
-                        className="accent-emerald-400"
-                      />
-                      進路を自動で選ぶ
-                    </label>
+                      ⚙ 進路の自動選択: {gameState.qolToggles?.autoCareerPath ? 'ON' : 'OFF'}
+                    </button>
                   </div>
 
                   {top3ClosestGenomes.length > 0 && (
@@ -11239,6 +11240,91 @@ ${activeChObj.rewardText}`}
               {/* ===== TAB 6: 殿堂 ＆ マルチエンディング図鑑 ===== */}
               {bottomTab === 'hall' && (
                 <div className="space-y-1.5">
+                  {/* ===== 倍率の内訳（v0.6）。数字がどこから来ているかを開示する ===== */}
+                  {(() => {
+                    const fx = (x) => (x >= 100 ? formatNum(x, 0) : Number(x || 0).toFixed(3));
+                    const Row = ({ label, value, strong }) => (
+                      <div
+                        className={`flex items-center justify-between gap-2 ${
+                          strong ? 'text-white font-bold border-t border-slate-800 pt-0.5' : 'text-slate-300'
+                        }`}
+                      >
+                        <span className="truncate">{label}</span>
+                        <span className="font-mono tabular-nums shrink-0">{value}</span>
+                      </div>
+                    );
+                    const b = gameState.lastPowerBreakdown;
+                    return (
+                      <div className="bg-slate-950 border border-sky-900/70 p-2 space-y-1.5 text-[9.5px]">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-[11px] text-sky-300">📊 倍率の内訳</span>
+                          <span className="text-[8.5px] text-slate-500">表示だけ。計算には触れない</span>
+                        </div>
+                        <div className="grid grid-cols-1 lg:grid-cols-2 gap-1.5">
+                          <div className="border border-slate-800 p-1.5 space-y-0.5">
+                            <div className="font-bold text-slate-200">
+                              試合の戦力{b ? `（直近 ${b.stamp}）` : ''}
+                            </div>
+                            {!b ? (
+                              <div className="text-slate-500">まだ試合をしていない。</div>
+                            ) : (
+                              <>
+                                <Row label="倍率の素の積（遺伝子・道具・絆など）" value={`×${fx(b.raw)}`} />
+                                <Row label="ソフトキャップ後" value={`×${fx(b.softcapped)}`} />
+                                <Row label="結晶の蓄え" value={`×${fx(b.hoard)}`} />
+                                <Row label="特化ボーナス" value={`×${fx(b.spec)}`} />
+                                <Row label="縛りの減衰" value={`×${fx(b.chPenalty)}`} />
+                                <Row label="＝ 全体倍率" value={`×${fx(b.global)}`} strong />
+                                <Row label="15歳未満の頭の差" value={`×${fx(b.youthBrainEdge)}`} />
+                                <Row label="格上相手のボーナス" value={`×${fx(b.underdogBoost)}`} />
+                                <Row label="自分の出力（周回係数の前）" value={formatNum(b.rawMyPower, 1)} />
+                                <Row label="周回係数（1〜8周目）" value={`×${fx(b.earlyGenScale)}`} />
+                                <Row label="＝ 自分の戦力" value={formatNum(b.myTeamPower, 1)} strong />
+                                <Row label="相手：カテゴリの基準値" value={formatNum(b.catOpp, 1)} />
+                                <Row label={`相手：こちらの出力×${b.oppChase}`} value={formatNum(b.chaseOpp, 1)} />
+                                <Row label="相手：総合力×0.5" value={formatNum(b.ratingOpp, 1)} />
+                                <Row
+                                  label={`相手：連勝補正${b.isCupMatch ? '・カップ戦×1.15' : ''}`}
+                                  value={`×${fx(b.streakOppScale)}`}
+                                />
+                                <Row label="＝ 相手の戦力（上3つの最大×補正）" value={formatNum(b.oppPower, 1)} strong />
+                                <Row label="戦力比" value={fx(b.ratio)} strong />
+                                <Row
+                                  label="期待得点（自分 − 相手）"
+                                  value={`${Number(b.myXg).toFixed(2)} − ${Number(b.oppXg).toFixed(2)}`}
+                                />
+                              </>
+                            )}
+                          </div>
+                          <div className="border border-slate-800 p-1.5 space-y-1">
+                            <div className="font-bold text-slate-200">練習1回の成長（いま）</div>
+                            {DRILLS_DEF.filter((d) => gameState.unlocks[d.id]).map((d) => {
+                              const { estDelta, breakdown: x } = getDrillEffectiveStats(gameState, d);
+                              return (
+                                <div key={d.id} className="border-t border-slate-800/80 pt-0.5">
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="text-slate-200 font-bold">{d.cat}</span>
+                                    <span className="font-mono text-emerald-300">
+                                      +{estDelta >= 1 ? formatNum(estDelta, 1) : estDelta.toFixed(4)}
+                                    </span>
+                                  </div>
+                                  <div className="font-mono text-[8.5px] text-slate-400 leading-snug">
+                                    素×{fx(x.raw)}（うち年齢×{fx(x.stageMult)}）→ ソフトキャップ後×{fx(x.softcapped)}
+                                    ・結晶×{fx(x.hoard)}・縛り×{fx(x.chPenalty)}・系統×{fx(x.specMult)}
+                                    ・習慣×{fx(x.masteryBonus)}
+                                    {x.firstGenScale !== 1 ? `・1周目×${fx(x.firstGenScale)}` : ''}
+                                    {x.reps !== 1 ? `・回数×${x.reps}` : ''}
+                                    {x.overRatio !== 1 ? `・器超過×${x.overRatio.toExponential(1)}` : ''}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })()}
+
                   {/* ===== トロフィー一覧 ===== */}
                   <div className="bg-gradient-to-r from-amber-950/40 to-slate-950 border border-amber-700/60 p-2 space-y-1.5">
                     <div className="flex items-center justify-between gap-2">
@@ -11352,39 +11438,6 @@ ${activeChObj.rewardText}`}
           </section>
         </main>
 
-        {/* ---------- 右ペイン：開閉式スリム選手年代記 ---------- */}
-        {showLogDrawer && (
-          <aside className="md:w-56 shrink-0 bg-slate-900 border border-slate-800 flex flex-col max-h-40 md:max-h-none">
-            <div className="px-2 py-1 border-b border-slate-800 bg-slate-950 flex items-center justify-between text-[9px] font-bold text-slate-300">
-              <span>選手年代記</span>
-              <button
-                onClick={() => setShowLogDrawer(false)}
-                className="text-slate-400 hover:text-white font-mono cursor-pointer"
-              >
-                ×閉じる
-              </button>
-            </div>
-            <div className="flex-1 overflow-y-auto p-1.5 space-y-1 text-[8.5px]">
-              {gameState.log.map((entry) => (
-                <div
-                  key={entry.id}
-                  className={`border-l-2 pl-1.5 py-0.5 leading-snug ${
-                    entry.type === 'levelup'
-                      ? 'border-amber-400 text-amber-200 bg-amber-950/20'
-                      : entry.type === 'match'
-                        ? 'border-emerald-500 text-emerald-200'
-                        : entry.type === 'story'
-                          ? 'border-purple-400 text-purple-200 bg-purple-950/20'
-                          : 'border-slate-700 text-slate-400'
-                  }`}
-                >
-                  <div className="font-mono text-[8px] text-slate-500">[{entry.stamp}]</div>
-                  <div>{entry.text}</div>
-                </div>
-              ))}
-            </div>
-          </aside>
-        )}
       </div>
 {/* ================= 画面右下フローティング通知（左下の結晶表示を塞がない配置！） ================= */}
 {toasts.length > 0 && (
@@ -11516,7 +11569,7 @@ ${activeChObj.rewardText}`}
           <div className="bg-slate-900 border border-amber-400 max-w-md w-full p-3.5 space-y-2.5 text-xs">
             <div className="flex items-center justify-between border-b border-slate-800 pb-1.5">
               <span className="font-bold text-sm text-amber-300">
-                ⚽ Football Chronicle — タイムリープ原則＆遊び方ガイド
+                ⚽ Football Chronicle v0.6 — 画面を整理しました
               </span>
               <span className="text-[9px] font-mono px-1.5 py-0.5 bg-cyan-950 border border-cyan-500 text-cyan-200">
                 GUIDE
@@ -11525,25 +11578,42 @@ ${activeChObj.rewardText}`}
 
             <div className="space-y-2 text-[10.5px] text-slate-200 leading-relaxed">
               <div className="bg-slate-950 border border-slate-800 p-2 space-y-1">
-                <div className="font-bold text-sky-300">① タイムリープの原理原則（知識は永続・肉体はリセット）</div>
+                <div className="font-bold text-sky-300">① 数字は上のバーの2段目にだけ出す</div>
                 <p>
-                  頭の中の<strong>趣味知識・戦術熟練・未来予知(競馬/投資記憶)・遺伝子・習慣熟練</strong>は転生後も永続保持！一方、肉体能力・今世の人間関係・メディア出演歴はリセットされます（倍速機能も結晶で解放）。
+                  年齢・所属・ポジション・総合力・戦績・資金・確信・ファン・結晶は、上のバーの2段目にまとめました。
+                  左側に同じ数字が二重に出ることはなくなりました。
                 </p>
               </div>
 
               <div className="bg-slate-950 border border-slate-800 p-2 space-y-1">
-                <div className="font-bold text-emerald-300">② 全項目MAX一括購入 ＆ 師弟・恋愛コンプ ＆ 子ども選手ルート</div>
+                <div className="font-bold text-emerald-300">② 左は体と能力と実況</div>
                 <p>
-                  <strong>MAX設定</strong>で同僚・施設・趣味・ブランドまで全項目が一気に最大まで購入可能！愛弟子・恋愛相手はいつでも切替＆コンプ図鑑化でき、<strong>第一子誕生後は26歳以上で子どもがサッカー選手としてデビュー</strong>します。
+                  能力バーの白い縦線が「才能の器」です。器を超えた部分はオレンジで表示し、
+                  その能力がいまどれだけ伸びにくくなっているか（1/◯）を出します。
+                  特化ボーナスの発動状況と、実況・年代記も左側に常に出ています。
                 </p>
               </div>
 
               <div className="bg-slate-950 border border-slate-800 p-2 space-y-1">
-                <div className="font-bold text-amber-300">③ タイムリープ＆縛りチャレンジ資産保護</div>
+                <div className="font-bold text-amber-300">③ ⚙ 方針・自動化</div>
                 <p>
-                  縛りチャレンジ中は制限項目が無効化されますが、目標達成または棄権転生時に元の資産へ完全復元されます。
+                  自動タイムリープ、交流の自動消化、道具の自動購入、進路・恋人・欧州の事前指定を、
+                  上のバーの［⚙ 方針・自動化］に集めました。
                 </p>
               </div>
+
+              <div className="bg-slate-950 border border-slate-800 p-2 space-y-1">
+                <div className="font-bold text-rose-300">④ タブは目的別の6つ</div>
+                <p>
+                  試合・戦術／育成・装備（道具・ブレイクスルー）／人脈・経営（交流・師弟・蒼空FC・知識）／
+                  遺伝子／転生・試練／殿堂・統計。殿堂・統計には、試合の戦力と練習の成長が
+                  どの倍率から来ているかを並べた「倍率の内訳」を足しました。
+                </p>
+              </div>
+
+              <p className="text-[9.5px] text-slate-400">
+                今回は画面の整理だけで、ゲームの計算は変えていません。
+              </p>
             </div>
 
             <button
@@ -11551,7 +11621,7 @@ ${activeChObj.rewardText}`}
               onClick={closeTutorialModal}
               className="w-full py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-xs cursor-pointer"
             >
-              理解してプレイ開始！（次回以降は自動非表示）
+              閉じてプレイを続ける（次回以降は自動非表示）
             </button>
           </div>
         </div>
@@ -11829,57 +11899,24 @@ ${activeChObj.rewardText}`}
         </div>
       )}
 
-      {/* ================= モーダル⑤：システム詳細 ＆ セーブ管理 ================= */}
-      {showHelp && (
-        <div
-          className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-2"
-          onClick={() => setShowHelp(false)}
-        >
+      {/* ================= [⚙ 方針・自動化] ドロワー（v0.6） =================
+          システム詳細・道具タブ・遺伝子タブに散らばっていた自動化と事前指定をここに集めた。 */}
+      {showPolicyDrawer && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex justify-end" onClick={() => setShowPolicyDrawer(false)}>
           <div
-            className="bg-slate-900 border border-slate-700 max-w-md w-full p-3 space-y-2 text-[10px] leading-relaxed max-h-[85vh] overflow-y-auto"
+            className="w-full max-w-sm h-full bg-slate-900 border-l border-sky-700 p-3 space-y-2 text-[10px] text-left overflow-y-auto"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between border-b border-slate-800 pb-1">
-              <span className="font-bold text-xs text-amber-300">⚽ システム詳細 ＆ セーブデータ管理</span>
-              <button onClick={() => setShowHelp(false)} className="text-slate-400 hover:text-white cursor-pointer">
+              <span className="font-bold text-xs text-sky-300">⚙ 方針・自動化</span>
+              <button
+                onClick={() => setShowPolicyDrawer(false)}
+                className="text-slate-400 hover:text-white cursor-pointer"
+              >
                 ✕
               </button>
             </div>
             <div className="bg-slate-950 border border-slate-800 p-2 space-y-2">
-              <div className="font-bold text-[11px] text-sky-300">⚙️ 設定</div>
-
-              <div className="space-y-1">
-                <label className="text-[9px] text-slate-400 block" htmlFor="setting-player-name">
-                  選手名（タイムリープしても変わらない。ここでだけ変更できる）
-                </label>
-                <input
-                  id="setting-player-name"
-                  type="text"
-                  maxLength={14}
-                  value={gameState.playerName}
-                  onChange={(e) =>
-                    setGameState((prev) => ({ ...prev, playerName: e.target.value.slice(0, 14) }))
-                  }
-                  className="w-full bg-slate-900 border border-slate-700 px-2 py-1 text-slate-100 text-[11px] focus:outline-none focus:border-sky-400"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="text-[9px] text-slate-400 block" htmlFor="setting-home-club">
-                  地元クラブの名前（お気に入りのクラブ名を付けられる）
-                </label>
-                <input
-                  id="setting-home-club"
-                  type="text"
-                  maxLength={16}
-                  value={gameState.homeClubName || '蒼空FC'}
-                  onChange={(e) =>
-                    setGameState((prev) => ({ ...prev, homeClubName: e.target.value.slice(0, 16) }))
-                  }
-                  className="w-full bg-slate-900 border border-slate-700 px-2 py-1 text-slate-100 text-[11px] focus:outline-none focus:border-sky-400"
-                />
-              </div>
-
               <label className="flex items-center gap-1.5 text-[10px] text-slate-300 cursor-pointer">
                 <input
                   type="checkbox"
@@ -12032,6 +12069,82 @@ ${activeChObj.rewardText}`}
                   </select>
                 </div>
               </div>
+
+              {(gameState.legacyUpgrades?.auto_gear_agent || 0) >= 1 && (
+                <label className="flex items-center gap-1.5 text-[10px] text-slate-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={gameState.qolToggles?.autoGearBuy !== false}
+                    onChange={(e) =>
+                      setGameState((prev) => ({
+                        ...prev,
+                        qolToggles: { ...prev.qolToggles, autoGearBuy: e.target.checked }
+                      }))
+                    }
+                    className="accent-sky-400"
+                  />
+                  道具を自動で買う（自分の手で買ったことのあるLvまで）
+                </label>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ================= モーダル⑤：システム詳細 ＆ セーブ管理 ================= */}
+      {showHelp && (
+        <div
+          className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-2"
+          onClick={() => setShowHelp(false)}
+        >
+          <div
+            className="bg-slate-900 border border-slate-700 max-w-md w-full p-3 space-y-2 text-[10px] leading-relaxed max-h-[85vh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-slate-800 pb-1">
+              <span className="font-bold text-xs text-amber-300">⚽ システム詳細 ＆ セーブデータ管理</span>
+              <button onClick={() => setShowHelp(false)} className="text-slate-400 hover:text-white cursor-pointer">
+                ✕
+              </button>
+            </div>
+            <div className="bg-slate-950 border border-slate-800 p-2 space-y-2">
+              <div className="font-bold text-[11px] text-sky-300">⚙️ 設定</div>
+
+              <div className="space-y-1">
+                <label className="text-[9px] text-slate-400 block" htmlFor="setting-player-name">
+                  選手名（タイムリープしても変わらない。ここでだけ変更できる）
+                </label>
+                <input
+                  id="setting-player-name"
+                  type="text"
+                  maxLength={14}
+                  value={gameState.playerName}
+                  onChange={(e) =>
+                    setGameState((prev) => ({ ...prev, playerName: e.target.value.slice(0, 14) }))
+                  }
+                  className="w-full bg-slate-900 border border-slate-700 px-2 py-1 text-slate-100 text-[11px] focus:outline-none focus:border-sky-400"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-[9px] text-slate-400 block" htmlFor="setting-home-club">
+                  地元クラブの名前（お気に入りのクラブ名を付けられる）
+                </label>
+                <input
+                  id="setting-home-club"
+                  type="text"
+                  maxLength={16}
+                  value={gameState.homeClubName || '蒼空FC'}
+                  onChange={(e) =>
+                    setGameState((prev) => ({ ...prev, homeClubName: e.target.value.slice(0, 16) }))
+                  }
+                  className="w-full bg-slate-900 border border-slate-700 px-2 py-1 text-slate-100 text-[11px] focus:outline-none focus:border-sky-400"
+                />
+              </div>
+
+              <p className="text-[9px] text-slate-400">
+                自動化と「あらかじめ決めておく」設定は、上の［⚙ 方針・自動化］に移しました。
+              </p>
             </div>
 
             <p>

@@ -1,6 +1,6 @@
 # ARCHITECTURE — Football Chronicle の現在地
 
-最終更新: 2026-11-23 / 対象: `src/App.jsx` 10,118行
+最終更新: 2026-12-03 / 対象: `src/App.jsx` 12,261行（v0.6）
 
 このファイルは「いまコードがどうなっているか」の地図。
 「どう直すか」は [REFACTOR_PLAN.md](REFACTOR_PLAN.md)、「ゲームのルール」は [GAME_SPEC.md](GAME_SPEC.md) に分けてある。
@@ -40,35 +40,43 @@ React のフック使用状況（App.jsx 全体）:
 > ここの数字は「だいたいこのへん」の目安として使う。
 
 ```
-src/App.jsx  (10,118行)
+src/App.jsx  (12,261行 / v0.6 時点)
 ├─ 1–40        import（React + lucide-react + ./lib/* + ./data/*）
 │               ※ lib: format / purchase / growth / softcap
 │               ※ data: romanceEvents / flavorText / generationUnlocks
 │
-├─ 42–2,250    【データ層】定数
+├─ 42–2,870    【データ層】定数
 │               ※ モジュールスコープ。App の外にある = そのまま切り出せる
-│               ※ LOCAL_CLUB_REQ_CAT / MAX_LEGACY_LV_SUM を追加（v0.35）
 │
-├─ 2,255–2,673 【純粋ユーティリティ】
-│   ├─ 2,255  computeIndividualStatCaps（位置引数19個 / ageCapMult 込み）
-│   ├─ 2,480  applyStatGrowth
-│   └─ 2,511  getDrillEffectiveStats（UI予測。実挙動と同じ式を二重に持つ）
+├─ 2,874–3,420 【純粋ユーティリティ】
+│   ├─ 2,874  computeIndividualStatCaps
+│   ├─ 3,127  applyStatGrowth
+│   ├─ 3,158  getDrillEffectiveStats（UI予測。v0.6 で倍率の内訳 breakdown も返す）
+│   └─ 3,411  specializationMult（特化ボーナス）
 │
-├─ 2,675      MiniBar（唯一のサブコンポーネント）
+├─ 3,420      MiniBar（唯一のサブコンポーネント）
 │
-└─ 2,726–10,118  export default function App()
-   ├─ 2,728      createInitialState
-   ├─ 3,459      addZoneCharge
-   ├─ 3,488      calculateLegacyGain
-   ├─ 3,568      checkGenomeAwakening（ED達成で pendingEnding を立てる）
-   ├─ 3,734      executeDrillInternal（成長倍率にソフトキャップ）
-   ├─ 3,993      simulateAutoMatch（試合戦力にソフトキャップ / 1周目×0.42）
-   ├─ 4,497      triggerRandomLifeEvent
-   ├─ 4,542–     advanceOneMonth（自動購入・加齢・引退判定）
-   ├─             メインゲームループ（setInterval）
-   ├─             UIハンドラ（doRomanceEvent / selectProtege / upgradeLocalClubTier …）
-   ├─             派生値（毎レンダー再計算 / useMemo なし）
-   └─             JSX（タブ・モーダル6種）
+└─ 3,471–12,261  export default function App()
+   ├─ 3,473      createInitialState
+   ├─ 4,277      addZoneCharge
+   ├─ 4,306      calculateLegacyGain
+   ├─ 4,386      checkGenomeAwakening
+   ├─ 4,564      executeDrillInternal
+   ├─ 4,871      simulateAutoMatch（v0.6 で s.lastPowerBreakdown を残す。表示用で計算には使わない）
+   ├─ 5,510      triggerRandomLifeEvent
+   ├─ 5,555–     advanceOneMonth（自動購入・加齢・引退判定）
+   ├─             UIハンドラ・派生値（useMemo なし）
+   ├─ 8,976      statCapRows / specNow（左カラムの能力バー用。v0.6）
+   └─ 9,015–     JSX
+      ├─ ヘッダー1段目（周回・名前・速度・⚙方針・自動化・ガイド・設定）
+      ├─ 9,123  トップバー2段目（年齢・所属・POS・総合・戦績・資金・確信・ファン・結晶。数字はここだけ）
+      ├─ 9,176  左カラム（ZONE・体・能力バー〔器マーカー〕・特化ボーナス・人間関係・実況/年代記）
+      ├─ 9,387  中央（練習カード → 6タブ）
+      │          タブ id は保存互換のため据え置き:
+      │          matches=試合・戦術 / upgrades=育成・装備 / social=人脈・経営（下に蒼空FC）
+      │          genomes=遺伝子 / reincarnate=転生・試練 / hall=殿堂・統計（倍率の内訳）
+      ├─ 11,902 [⚙ 方針・自動化] ドロワー（showPolicyDrawer）
+      └─ 12,094 システム詳細・セーブ管理モーダル（自動化の設定はドロワーへ移した）
 ```
 
 ### データ層（30–2,054）の内訳

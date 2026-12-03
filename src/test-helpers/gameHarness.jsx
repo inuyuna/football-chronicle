@@ -184,7 +184,7 @@ export async function doTimeLeap() {
  * @returns {Promise<{opened: boolean, bought: Record<string, number>}>}
  */
 export async function buyLegacyUpgrades(namePatterns) {
-  const tab = screen.getAllByRole('button').find((b) => b.textContent.includes('タイムリープ(+'));
+  const tab = screen.getAllByRole('button').find((b) => b.textContent.includes('転生・試練(+'));
   if (!tab) return { opened: false, bought: {} };
 
   await act(async () => {
@@ -234,7 +234,7 @@ export function readLegacyUpgrades() {
 
 /** タイムリープタブを開く。開けたら true */
 async function openLeapTab() {
-  const tab = screen.getAllByRole('button').find((b) => b.textContent.includes('タイムリープ(+'));
+  const tab = screen.getAllByRole('button').find((b) => b.textContent.includes('転生・試練(+'));
   if (!tab) return false;
   await act(async () => {
     tab.click();
