@@ -1,6 +1,6 @@
 # ARCHITECTURE — Football Chronicle の現在地
 
-最終更新: 2026-12-04 / 対象: `src/App.jsx` 12,712行（v0.7 Step 1）
+最終更新: 2026-12-04 / 対象: `src/App.jsx` 13,085行（v0.7.1）
 
 このファイルは「いまコードがどうなっているか」の地図。
 「どう直すか」は [REFACTOR_PLAN.md](REFACTOR_PLAN.md)、「ゲームのルール」は [GAME_SPEC.md](GAME_SPEC.md) に分けてある。
@@ -25,9 +25,9 @@ React のフック使用状況（App.jsx 全体）:
 
 | フック | 個数 |
 |---|---|
-| `useState` | 20 |
-| `useCallback` | 10 |
-| `useEffect` | 4 |
+| `useState` | 25 |
+| `useCallback` | 15 |
+| `useEffect` | 10 |
 | `useRef` | 2 |
 | **`useMemo`** | **0** |
 | **`useReducer`** | **0**（import すらされていない） |
@@ -40,52 +40,58 @@ React のフック使用状況（App.jsx 全体）:
 > ここの数字は「だいたいこのへん」の目安として使う。
 
 ```
-src/App.jsx  (12,712行 / v0.7 Step 1 時点)
+src/App.jsx  (13,085行 / v0.7.1 時点)
 ├─ 1–80        import（React + lucide-react + ./lib/* + ./data/*）
 │               ※ lib: format / purchase / rng / growth / softcap
-│               ※ data: romanceEvents / flavorText / generationUnlocks / seasonCalendar
+│               ※ data: romanceEvents / flavorText / generationUnlocks / seasonCalendar / clubNames / titles
 │
-├─ 82–2,940    【データ層】定数
-│   ├─ 149     markFirst（一生に一度の出来事。achievements に 'first_*' を積む。v0.7）
-│   ├─ 157     isAgeEligibleForCategory（カテゴリの年齢下限。勝点昇格とスカウトで共用。v0.7）
-│   └─ 864     CATEGORIES（19段。14=旧W杯の段は v0.7 で所属先にしない）
+├─ 82–2,990    【データ層】定数
+│   ├─ 150     setClubBySlot（所属の枠と名前を一緒に変える。名前は src/data/clubNames.js。v0.7.1）
+│   ├─ 159     markFirst（一生に一度の出来事。achievements に 'first_*' を積む。v0.7）
+│   ├─ 167     isAgeEligibleForCategory（カテゴリの年齢下限。勝点昇格とスカウトで共用。v0.7）
+│   ├─ 735     endingHintOpen（未達成EDの条件を周回まで伏せる。v0.7.1）
+│   ├─ 894     CATEGORIES（19段。14=旧W杯の段は v0.7 で所属先にしない）
+│   └─ 1,291   localClubReqCatName（地元クラブLvの条件カテゴリ名。cat14 を飛ばす。v0.7.1）
 │               ※ モジュールスコープ。App の外にある = そのまま切り出せる
 │
-├─ 2,945–3,490 【純粋ユーティリティ】
-│   ├─ 2,945  computeIndividualStatCaps
-│   ├─ 3,198  applyStatGrowth
-│   ├─ 3,229  getDrillEffectiveStats（UI予測。v0.6 で倍率の内訳 breakdown も返す）
-│   └─ 3,484  specializationMult（特化ボーナス）
+├─ 2,947–3,610 【純粋ユーティリティ】
+│   ├─ 2,947  computeMoneyMult（お金の倍率。年俸に掛ける。v0.7.1）
+│   ├─ 2,979  dejaVuMult（既視感ボーナス。試合の確信。v0.7.1）／2,982 addSeasonBonus
+│   ├─ 3,034  BODY_CAP_CURVE / BRAIN_CAP_CURVE / interpAge / capAgeOf（器の年齢カーブ。毎月なめらか。v0.7.1）
+│   ├─ 3,060  computeIndividualStatCaps
+│   ├─ 3,317  applyStatGrowth
+│   ├─ 3,348  getDrillEffectiveStats（UI予測。v0.6 で倍率の内訳 breakdown も返す）
+│   └─ 3,603  specializationMult（特化ボーナス）
 │
-├─ 3,493      MiniBar（唯一のサブコンポーネント）
+├─ 3,612      MiniBar（唯一のサブコンポーネント）
 │
-└─ 3,546–12,712  export default function App()
-   ├─ 3,548      createInitialState
-   ├─ 4,358      addZoneCharge
-   ├─ 4,387      calculateLegacyGain
-   ├─ 4,468      checkGenomeAwakening
-   ├─ 4,646      executeDrillInternal
-   ├─ 4,956      simulateAutoMatch（1試合だけ。fixture を受け取り {res, myGoals, oppGoals, myG, myA} を返す。v0.7）
-   ├─ 5,493      promoteTo / 5,558 relegateTo（昇格・降格と文面。v0.7）
-   ├─ 5,586      tryScoutPromotion（総合力のスカウト。上位転生前は学生年代→J3まで。v0.7）
-   ├─ 5,605      playMonthFixtures（その月の試合を日程どおり消化。勝点・カップ・W杯・ベンチ・月まとめログ。v0.7）
-   ├─ 5,762      closeSeason（1月。勝点で昇格・残留・降格、契約危機。v0.7）
-   ├─ 5,813      triggerRandomLifeEvent
-   ├─ 5,858–     advanceOneMonth（自動購入・加齢・シーズン終了・年俸/お小遣い・試合・引退判定）
+└─ 3,663–13,085  export default function App()
+   ├─ 3,665      createInitialState
+   ├─ 4,493      addZoneCharge
+   ├─ 4,522      calculateLegacyGain
+   ├─ 4,603      checkGenomeAwakening
+   ├─ 4,781      executeDrillInternal
+   ├─ 5,091      simulateAutoMatch（1試合だけ。fixture を受け取り {res, myGoals, oppGoals, myG, myA} を返す。v0.7）
+   ├─ 5,615      promoteTo / 5,680 relegateTo（昇格・降格と文面。v0.7）
+   ├─ 5,708      tryScoutPromotion（総合力のスカウト。上位転生前は学生年代→J3まで。v0.7）
+   ├─ 5,727      playMonthFixtures（その月の試合を日程どおり消化。勝点・カップ・W杯・ベンチ・月まとめログ。v0.7）
+   ├─ 5,884      closeSeason（1月。勝点で昇格・残留・降格、契約危機。v0.7）
+   ├─ 5,935      triggerRandomLifeEvent
+   ├─ 5,980–     advanceOneMonth（自動購入・加齢・器の毎月計算・シーズン終了・年俸/お小遣い・試合・引退判定）
    ├─             UIハンドラ・派生値（useMemo なし）
-   ├─ 9,344      statCapRows / specNow（左カラムの能力バー用。v0.6）
-   └─ 9,383–     JSX
-      ├─ ヘッダー1段目（周回・名前・速度・⚙方針・自動化・ガイド・設定）
-      ├─ 9,501  トップバー2段目（年齢・所属・POS・総合・戦績・資金・年俸/お小遣い・確信・ファン・結晶。数字はここだけ）
-      ├─ 9,575  左カラム（ZONE・体・能力バー〔器マーカー〕・特化ボーナス・人間関係・実況/年代記）
-      ├─ 9,786  中央（練習カード → 6タブ）
+   ├─ 9,559      statCapRows / specNow（左カラムの能力バー用。v0.6）
+   └─ 9,598–     JSX
+      ├─ ヘッダー1段目（周回・名前・称号バッジ・速度・⚙方針・自動化・ガイド・設定。flex-wrap）
+      ├─ 9,722  トップバー2段目（年齢・所属・POS・総合・出場/戦績・資金・年俸・確信・ファン・結晶。ラベル付き・折り返し。v0.7.1）
+      ├─ 9,817  左カラム（引退の目安/最高総合・ZONE・体・能力バー〔器マーカー〕・特化ボーナス・人間関係・実況/年代記）
+      ├─ 10,035 中央（練習カード → 6タブ。タブ列も flex-wrap）
       │          タブ id は保存互換のため据え置き:
       │          matches=試合・戦術（今季のリーグ戦・勝点ラインもここ） / upgrades=育成・装備 /
-      │          social=人脈・経営（下に蒼空FC） / genomes=遺伝子 / reincarnate=転生・試練 /
-      │          hall=殿堂・統計（倍率の内訳）
-      ├─ 11,902 ガイド（CURRENT_TUTORIAL_VERSION=14）と周回解放のモーダル
-      ├─ 12,355 [⚙ 方針・自動化] ドロワー（showPolicyDrawer）
-      └─ 12,545 システム詳細・セーブ管理モーダル（自動化の設定はドロワーへ移した）
+      │          social=人脈・経営（下に地元クラブ。「これは何？」の説明つき） / genomes=遺伝子 / reincarnate=転生・試練 /
+      │          hall=殿堂・統計（倍率の内訳・称号・ED図鑑）
+      ├─ 12,263 周回解放のモーダル（使い方 howTo つき。v0.7.1）とガイド
+      ├─ 12,728 [⚙ 方針・自動化] ドロワー（showPolicyDrawer）
+      └─ 12,918 システム詳細・セーブ管理モーダル（自動化の設定はドロワーへ移した）
 ```
 
 ### データ層（82–2,940）の内訳
@@ -116,24 +122,24 @@ src/App.jsx  (12,712行 / v0.7 Step 1 時点)
 | `calcBulkPurchase` | `src/lib/purchase.js` | 二重通貨（資金+戦術Pt）の 1x/10x/MAX 一括購入 |
 | `calcBulkSingleResource` | `src/lib/purchase.js` | 単一通貨版。`calcBulkPurchase` とループ構造が同一 |
 
-**App.jsx に残っているもの（2,826–3,490）**
+**App.jsx に残っているもの（2,870–3,610）**
 
 | 関数 | 行 | 備考 |
 |---|---|---|
-| `getCareerStageInfo` | 2,826 | ライフステージ（衰え期の成長減衰込み） |
-| `getDynamicHeight` | 2,844 | 年齢連動の身長 |
-| `getSquadRoleInfo` | 2,852 | **`CATEGORIES[categoryId]` と添字アクセス**（id と index の一致前提） |
-| `getHabitMilestoneMult` | 2,863 | 習慣熟練のマイルストーン倍率 |
-| `getTotalRating` | 2,875 | tec+phy+iq+sht |
-| `getEffectiveMaxResources` | 2,881 | オーバーチャージ適用後の体力・精神上限 |
-| `getActiveSynergies` | 2,890 | **try/catch で例外を握りつぶしている** |
-| `computeMaxCharmSlots` | 2,904 | お守り枠（最大5） |
-| `computeMaxTraitSlots` | 2,915 | 特性枠（最大6） |
-| `clampEquippedLists` | 2,931 | **引数 `s` を直接ミューテート** |
-| `computeIndividualStatCaps` | 2,945 | **位置引数 17個**。能力上限算出の中核（175行） |
-| `applyStatGrowth` | 3,198 | **引数 `s.stats[key]` を直接ミューテート** |
-| `getDrillEffectiveStats` | 3,229 | 140行。乗算の塊。予想成長量の算出 |
-| `computeOptimalAutoList` | 3,405 | AUTO枠の最適練習リスト |
+| `getCareerStageInfo` | 2,870 | ライフステージ（衰え期の成長減衰込み） |
+| `getDynamicHeight` | 2,888 | 年齢連動の身長 |
+| `getSquadRoleInfo` | 2,896 | **`CATEGORIES[categoryId]` と添字アクセス**（id と index の一致前提） |
+| `getHabitMilestoneMult` | 2,907 | 習慣熟練のマイルストーン倍率 |
+| `getTotalRating` | 2,919 | tec+phy+iq+sht |
+| `getEffectiveMaxResources` | 2,925 | オーバーチャージ適用後の体力・精神上限 |
+| `getActiveSynergies` | 2,934 | **try/catch で例外を握りつぶしている** |
+| `computeMaxCharmSlots` | 2,992 | お守り枠（最大5） |
+| `computeMaxTraitSlots` | 3,003 | 特性枠（最大6） |
+| `clampEquippedLists` | 3,019 | **引数 `s` を直接ミューテート** |
+| `computeIndividualStatCaps` | 3,060 | **位置引数 19個**（最後の age は月を含む capAgeOf）。能力上限算出の中核（175行） |
+| `applyStatGrowth` | 3,317 | **引数 `s.stats[key]` を直接ミューテート** |
+| `getDrillEffectiveStats` | 3,348 | 140行。乗算の塊。予想成長量の算出 |
+| `computeOptimalAutoList` | 3,524 | AUTO枠の最適練習リスト |
 
 （モジュール先頭寄りに `getUnrivaledRank` / `getFanRankInfo` もあるが、
 定数定義の間に挟まっている。詳細は [GAME_SPEC.md](GAME_SPEC.md)）
@@ -334,7 +340,11 @@ WASM 回避を試した名残。Vite 7 では不要:
 | `cupRun` | v0.7。今季のカップの勝ち上がり `{[cupId]: {round, out, won}}`。W杯は `world_cup`（`groupPts` 等つき）。1月に空にする |
 | `cupTitlesThisSeason` | v0.7。今季優勝したカップの id。クラブ世界一決定戦の出場判定 |
 | `contractCrisis` / `contractExpired` | v0.7。社会人リーグで勝点が降格ライン未満のシーズン数。2回（24歳以上）で契約満了＝引退 |
-| `contract` | v0.7。クラブから入るお金 `{catId, age, kind:'お小遣い'|'仕送り'|'年俸', monthly, annual}`。年齢かカテゴリが変わると決め直す |
+| `contract` | v0.7。クラブから入るお金 `{catId, age, kind:'お小遣い'|'仕送り'|'年俸', monthly, annual, moneyMult}`。年齢・カテゴリ・お金の倍率（v0.7.1）が変わると決め直す |
+| `seasonIncome` | v0.7.1。今シーズンの `{age, salary, bonus}`（年俸と勝利給の合計。資金の説明と計測用） |
+| `clubSlot` / `customClubNames` | v0.7.1。所属の枠（`cat9` / `path_j_jy` など）と、プレイヤーが付けた名前（枠ごと。人生をまたいで残る） |
+| `homeClubName` | 地元クラブの名前。v0.7.1 からタイムリープ・上位転生で引き継ぐ |
+| `equippedTitle` | v0.7.1。付けている称号の id（src/data/titles.js）。人生をまたいで残る |
 | `promotedThisLife` / `nationalCaps` | v0.7。この人生で勝点昇格したか（周回2以降の初回だけ文面を変える）／W杯の招集回数 |
 
 ### 「同じ式を二重に持っている」箇所（触るときは両方）
