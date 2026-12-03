@@ -20,7 +20,7 @@ npm run check
 
 | 順 | コマンド | 何を見るか |
 |---|---|---|
-| 1 | `npm run lint` | oxlint（react/rules-of-hooks 等） |
+| 1 | `npm run lint` | oxlint（react/rules-of-hooks 等）。`scripts/lint.mjs` 経由で、oxlint がブロックされたマシンでは ESLint（`eslint.fallback.config.js`）に切り替わる。CI は oxlint のまま |
 | 2 | `npm run check:undef` | **未定義の識別子**（TS2304） |
 | 3 | `npm run test` | Vitest |
 | 4 | `npm run build` | `tsc -b` + `vite build` |

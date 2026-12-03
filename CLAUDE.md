@@ -75,7 +75,9 @@ WASI が Windows パスを解決できず失敗した。この道は閉じてい
 
 ```
 Error: An Application Control policy has blocked this file.
-  node_modules\@rollupollup-win32-arm64-msvcollup.win32-arm64-msvc.node
+  node_modules\@rollup
+ollup-win32-arm64-msvc
+ollup.win32-arm64-msvc.node
 ```
 
 **`npm run build` も `npm run test` も全部落ちる。** vite も vitest も rollup を読むため。
@@ -90,6 +92,15 @@ Windows ARM64 のときだけ動くので、Vercel（Linux x64）には影響し
 - `package.json` の `overrides` では直らなかった（npm 11.13 で lock に反映されない）
 - 元の native 版は `node_modules/.rollup-native-backup` に退避してある
 - `npm install` のあとに同じエラーが出たら `node scripts/patch-rollup-wasm.mjs` を手で叩く
+
+### oxlint のネイティブバイナリもブロックされる（2026-12-03 発生）
+
+rollup と同じく `@oxlint/binding-win32-arm64-msvc` の `.node` がブロックされ、`npm run lint` が落ちる。
+oxlint には WASM 版が配布されていない（`@oxlint/binding-wasm32-wasi` は npm に存在しない）。
+
+`npm run lint` は `scripts/lint.mjs` を通る。oxlint を試し、ブロックされたときだけ
+ESLint（`eslint.fallback.config.js`。rules-of-hooks はエラー、未使用変数などは警告）で代わりに検査する。
+CI（Linux）では oxlint がそのまま走る。
 
 ### 開発サーバー
 
