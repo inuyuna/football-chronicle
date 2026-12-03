@@ -5416,7 +5416,17 @@ export default function App() {
                   ? `愛弟子・${protegeObj.name}との完璧なワンツーから`
                   : `${tStyle.name}の連動から`
             }中盤を突破し決定機を演出。`,
-            `後半74分：${s.playerName}がペナルティエリア内で相手DFをかわし、ゴール隅へ流し込む。`,
+            // 本人が実際にしたことを書く。v0.6 から得点の文言が固定で、
+            // 無失点でMOMになったGKにも「ゴール隅へ流し込む」と出ていた（14周目のセーブで発覚）
+            myG >= 2
+              ? `後半74分：${s.playerName}がこの試合${myG}点目。ペナルティエリア内で相手DFをかわし、ゴール隅へ流し込む。`
+              : myG === 1
+                ? `後半74分：${s.playerName}がペナルティエリア内で相手DFをかわし、ゴール隅へ流し込む。`
+                : myA > 0
+                  ? `後半74分：${s.playerName}のラストパスから追加点。この試合${myA}アシスト。`
+                  : s.position === 'GK'
+                    ? `後半74分：${s.playerName}が至近距離のシュートを止め、最後までゴールを割らせない。`
+                    : `後半74分：${s.playerName}が最終ラインで相手の決定機を潰し、無失点で逃げ切る。`,
             `試合終了：${matchLabel}、${myGoals}-${oppGoals}で勝利。`
           ];
           s.lastHighlightLines = highlights;
