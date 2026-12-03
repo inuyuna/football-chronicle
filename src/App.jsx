@@ -46,7 +46,8 @@ import {
   isFeatureUnlocked,
   isItemUnlocked,
   LEGACY_UNLOCK_GEN,
-  newlyUnlocked
+  newlyUnlocked,
+  progressGen
 } from './data/generationUnlocks.js';
 import {
   appearanceChance,
@@ -724,9 +725,17 @@ const PROTEGE_ARCHETYPES = {
 };
 
 // --- キャリアマルチエンディング（ED1〜ED7） ---
+// hintGen: この周回に達するまでは、未達成のエンディングの名前・条件・報酬を伏せる（v0.7.1・Gemini 第5回答 §3-4）。
+// オーナー「いきなり隠し要素（ED1〜ED7の達成条件や報酬）がヒントだけでも見れちゃうのはよくない。
+// どうせ序盤は達成不可能。何十周もしてるけど達成できてないって時に公開されるといい」。
+// ED7 は上位転生で開く（Infinity。progressGen は上位転生後に Infinity を返す）
+const endingHintOpen = (ed, s) =>
+  Boolean(s.unlockedEndings?.includes(ed.id)) ||
+  progressGen(s.totalGenerations || s.generation, s.ascensionCount || 0) >= ed.hintGen;
 const ENDINGS_DEF = [
   {
     id: 'ed_hometown',
+    hintGen: 10,
     code: 'ED1',
     name: '郷土の英雄・蒼空の魂',
     desc: '地元クラブ「蒼空FC」の仲間と絆を深め、地域愛に満ちたキャリアを築く',
@@ -737,6 +746,7 @@ const ENDINGS_DEF = [
   },
   {
     id: 'ed_j_legend',
+    hintGen: 10,
     code: 'ED2',
     name: 'Jリーグの伝説・国民的英雄',
     desc: 'J1リーグ昇格を果たし、日本のフットボール史に名を刻む',
@@ -745,6 +755,7 @@ const ENDINGS_DEF = [
   },
   {
     id: 'ed_euro_king',
+    hintGen: 20,
     code: 'ED3',
     name: '欧州チャンピオンズ王者',
     desc: '欧州4大リーグ＆欧州チャンピオンカップ（CC）の舞台で頂点を極める',
@@ -753,6 +764,7 @@ const ENDINGS_DEF = [
   },
   {
     id: 'ed_world_myth',
+    hintGen: 20,
     code: 'ED4',
     name: '世界を制したW杯の覇者',
     desc: '日本代表としてW杯制覇カテゴリに到達し、世界の頂点に立つ',
@@ -761,6 +773,7 @@ const ENDINGS_DEF = [
   },
   {
     id: 'ed_eternal_50',
+    hintGen: 30,
     code: 'ED5',
     name: '不老の鉄人・50歳の現役伝説',
     desc: '衰えに抗い続け、50歳以上の現役選手としてピッチに立ち続ける',
@@ -769,6 +782,7 @@ const ENDINGS_DEF = [
   },
   {
     id: 'ed_parent_child',
+    hintGen: 30,
     code: 'ED6',
     name: '親子二代・世界制覇の絆',
     desc: '愛するパートナーと家庭を築き、プロデビューした愛児と共に戦う',
@@ -777,6 +791,7 @@ const ENDINGS_DEF = [
   },
   {
     id: 'ed_cosmic_god',
+    hintGen: Infinity,
     code: 'ED7',
     name: '宇宙評議会・銀河の最高神',
     desc: '第5段階転生を経て宇宙フットボール評議会の頂点に君臨する',
@@ -9137,7 +9152,10 @@ export default function App() {
       icon: '📖',
       done: gameState.unlockedEndings?.length || 0,
       total: ENDINGS_DEF.length,
-      items: ENDINGS_DEF.map((d) => ({ name: d.name, got: gameState.unlockedEndings?.includes(d.id) }))
+      items: ENDINGS_DEF.map((d) => ({
+        name: endingHintOpen(d, gameState) ? d.name : `${d.code}: ？？？`,
+        got: gameState.unlockedEndings?.includes(d.id)
+      }))
     },
     {
       key: 'challenge',
@@ -12093,6 +12111,7 @@ ${activeChObj.rewardText}`}
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1">
                       {ENDINGS_DEF.map((ed) => {
                         const unlocked = gameState.unlockedEndings?.includes(ed.id);
+                        const hintOpen = endingHintOpen(ed, gameState);
                         return (
                           <div
                             key={ed.id}
@@ -12108,8 +12127,17 @@ ${activeChObj.rewardText}`}
                               </span>
                               <span className="font-mono text-[8px]">{unlocked ? '★達成' : '未達成'}</span>
                             </div>
-                            <div className="text-[8px] mt-0.5">{ed.desc}</div>
-                            <div className="text-[8px] text-emerald-300 mt-0.5">{ed.rewardText}</div>
+                            {hintOpen ? (
+                              <>
+                                <div className="text-[8px] mt-0.5">{ed.desc}</div>
+                                <div className="text-[8px] text-emerald-300 mt-0.5">{ed.rewardText}</div>
+                              </>
+                            ) : (
+                              <div className="text-[8px] mt-0.5">
+                                条件不明。
+                                {ed.hintGen === Infinity ? '上位転生を経ると' : `第${ed.hintGen}周目から`}手がかりが見える
+                              </div>
+                            )}
                           </div>
                         );
                       })}
