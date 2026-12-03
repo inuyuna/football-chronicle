@@ -94,6 +94,15 @@ const MAX_OFFLINE_MONTHS = 480;
 // 本人の報告（2026-12-02）:「2週目40歳で最終所属中学サッカー部になった」
 // 学校のカテゴリ（中学・高校・大学）には年齢の上限がある。
 // 落ちきれない場合は、そこで契約が切れて引退になる。
+// 学校のカテゴリには在籍できる年齢の上限がある。
+//
+// 本人の指摘（2026-12-03）:
+//   「23歳以降も大学サッカーやってるのおかしい。
+//     社会人かプロに行くか、引退＝強制タイムリープ」
+//
+// 上限を超えたら社会人リーグ（cat7）へ移す。そこで通用しなければ契約が切れる。
+const CATEGORY_MAX_AGE = { 0: 12, 1: 15, 2: 15, 3: 18, 4: 18, 5: 18, 6: 22 };
+
 const minCategoryForAge = (age) => {
   if (age >= 23) return 7; // 社会人リーグより下はない
   if (age >= 19) return 6; // 大学
@@ -115,8 +124,8 @@ const MEDIA_MIN_CAT = 9;
 //
 // 本人の設定（2026-11-30）: 死＝タイムリープ。
 // 何度も繰り返すうちに、終わり方まで自分で選べるようになった、という扱い。
-// 文面では直接書かない。「自分で区切りをつけた」ところまでにとどめる。
-const FREE_LEAP_MIN_GEN = 5;
+// 画面上は「好きなときにタイムリープできる力」として扱う。
+const FREE_LEAP_MIN_GEN = 8;
 
 // 前の人生の記憶で稼ぐ手段。
 //
@@ -2542,6 +2551,16 @@ const LEGACY_UPGRADES_DEF = [
     desc: '周回開始直後からAUTOが自動ONになり、さらにLvごとに毎月のAUTO連続実行回数が+1回ずつ重複加速する！'
   },
   {
+    id: 'free_leap',
+    name: '【時間操作】任意タイムリープ',
+    tag: '時間操作',
+    baseCost: 120,
+    growth: 1.0,
+    maxLv: 1,
+    short: '【8周目以降】引退を待たずに、好きなときに5歳の春へ戻れる',
+    desc: '何度も時間を遡るうちに、戻るきっかけを自分で起こせるようになった。いつ戻るかを自分で決められる。'
+  },
+  {
     id: 'market_memory',
     name: '相場と勝ち馬の記憶',
     baseCost: 26,
@@ -3520,7 +3539,7 @@ export default function App() {
       tacticalStyle = 'balanced',
       qolToggles = {
         autoGearBuy: true,
-        autoSocialRun: true,
+        autoSocialRun: false,
         autoCareerPath: false,
         autoPathMode: 'best',
         preferredPartner: null,
@@ -3713,7 +3732,9 @@ export default function App() {
         legacyUpgrades: { ...legacyUpgrades },
         qolToggles: {
           autoGearBuy: qolToggles.autoGearBuy !== undefined ? Boolean(qolToggles.autoGearBuy) : true,
-          autoSocialRun: qolToggles.autoSocialRun !== undefined ? Boolean(qolToggles.autoSocialRun) : true,
+          autoSocialRun: qolToggles.autoSocialRun === true,
+          // 新しく作る state は移行済み扱い（ロード時の一度きりの OFF 化を再発させない）
+          socialRunMigratedV05: true,
           autoCareerPath: Boolean(qolToggles.autoCareerPath),
           autoPathMode: qolToggles.autoPathMode || 'best',
           preferredPartner: qolToggles.preferredPartner || null,
@@ -3996,7 +4017,7 @@ export default function App() {
         parsed.completedChallenges || [],
         parsed.activeChallenge || null,
         parsed.tacticalStyle || 'balanced',
-        parsed.qolToggles || { autoGearBuy: true, autoSocialRun: true, autoCareerPath: false, hideCompleted: false },
+        parsed.qolToggles || { autoGearBuy: true, autoSocialRun: false, autoCareerPath: false, hideCompleted: false },
         parsed.preChallengeSnapshot || null
       );
 
@@ -4015,7 +4036,13 @@ export default function App() {
         clubName: parsed.clubName || CATEGORIES[parsed.categoryId || 0]?.clubDefault || '蒼空FC',
         qolToggles: {
           autoGearBuy: parsed.qolToggles?.autoGearBuy !== undefined ? Boolean(parsed.qolToggles.autoGearBuy) : true,
-          autoSocialRun: parsed.qolToggles?.autoSocialRun !== undefined ? Boolean(parsed.qolToggles.autoSocialRun) : true,
+          // 旧既定は ON だった。秘書を買っていないのに ON のまま保存されているセーブは、
+          // 本人が選んだ設定ではないので一度だけ OFF に戻す（v0.5）。
+          autoSocialRun: parsed.qolToggles?.socialRunMigratedV05
+            ? parsed.qolToggles?.autoSocialRun === true
+            : parsed.qolToggles?.autoSocialRun === true &&
+              (parsed.legacyUpgrades?.auto_social_secretary || 0) >= 1,
+          socialRunMigratedV05: true,
           autoCareerPath: Boolean(parsed.qolToggles?.autoCareerPath),
           autoPathMode: parsed.qolToggles?.autoPathMode || 'best',
           preferredPartner: parsed.qolToggles?.preferredPartner || null,
@@ -4676,6 +4703,27 @@ export default function App() {
 
       s.careerDrillCounts[drillId] = (s.careerDrillCounts[drillId] || 0) + reps;
 
+      // 確信はどの練習でも積まれる。
+      //
+      // 本人の指摘（2026-12-03）:
+      //   「戦術ポイントが5つの練習のうち1つで取得できるというのは
+      //     ゲームデザイン上問題があるように思う」
+      //
+      // 確信は「同じ局面を何度も見てきたから分かっている」量なので、
+      // 何を繰り返していようと積まれる。戦術映像が一番効くのは変えない
+      // （そちらは下で別途 +2.0/rep される）。
+      const DRILL_CONVICTION = {
+        tech_drill: 0.55,
+        phy_drill: 0.4,
+        tactics_video: 0,
+        shoot_drill: 0.5,
+        mental_image: 0.7
+      };
+      const convictionGain = (DRILL_CONVICTION[drillId] ?? 0.4) * reps * (isCrit ? 2 : 1);
+      if (convictionGain > 0) {
+        s.tactics = Number((s.tactics + convictionGain).toFixed(1));
+      }
+
       if (drillId === 'tech_drill') {
         applyStatGrowth(s, 'tec', baseUnit * tecMult);
       } else if (drillId === 'phy_drill') {
@@ -4702,8 +4750,11 @@ export default function App() {
       } else if (drillId === 'shoot_drill') {
         applyStatGrowth(s, 'sht', baseUnit * shtMult);
       } else if (drillId === 'mental_image') {
-        applyStatGrowth(s, 'iq', baseUnit * 0.52 * iqMult);
-        applyStatGrowth(s, 'sht', baseUnit * 0.52 * shtMult);
+        // 2つの能力に分散するので、ひとつあたりは単一練習より小さい。
+        // 旧 0.52 ずつ（計1.04）は単一練習（1.0）より効率がよく、
+        // さらに精神上限も伸びるので一人勝ちしていた（本人指摘 2026-12-03）。
+        applyStatGrowth(s, 'iq', baseUnit * 0.38 * iqMult);
+        applyStatGrowth(s, 'sht', baseUnit * 0.38 * shtMult);
         s.maxMental = Number((s.maxMental + 0.06 * reps * (isCrit ? 2 : 1)).toFixed(2));
       }
 
@@ -5005,7 +5056,7 @@ export default function App() {
       // 何周かしたくらいでは、まだ戦えない。
       // 1周目 0.22 から始めて、9周目でようやく素に戻る。
       // 上位転生を経ていれば、この縛りは外れる（もう別次元の存在なので）。
-      const EARLY_GEN_POWER = [0.22, 0.3, 0.38, 0.47, 0.57, 0.68, 0.8, 0.92];
+      const EARLY_GEN_POWER = [0.22, 0.4, 0.46, 0.52, 0.6, 0.7, 0.8, 0.92];
       const earlyGenScale =
         (s.ascensionCount || 0) >= 1 ? 1.0 : EARLY_GEN_POWER[(s.generation || 1) - 1] ?? 1.0;
       // 周回係数を掛ける前の出力。相手の追随はこちらを基準にする。
@@ -5548,6 +5599,19 @@ export default function App() {
         }
       }
 
+      // 学校の年齢上限を超えていたら、社会人の舞台へ押し出す。
+      // 大学に23歳で居続けることはない（本人指摘 2026-12-03）。
+      if (birthdayTriggered) {
+        const schoolLimit = CATEGORY_MAX_AGE[newState.categoryId];
+        if (schoolLimit !== undefined && newState.age > schoolLimit) {
+          newState.categoryId = 7;
+          newState.clubName = CATEGORIES[7].clubDefault;
+          const outMsg = `🎓【卒業】${newState.age}歳。学生の舞台を離れ、${CATEGORIES[7].name}へ。`;
+          newState.storyFlavor = outMsg;
+          addLogMsg(newState, outMsg, 'story');
+        }
+      }
+
       // その年の成績を1行積む。
       // 累計から前年の値を引いて差分を出す（毎月持ち回るより壊れにくい）。
       if (birthdayTriggered) {
@@ -5629,10 +5693,10 @@ export default function App() {
                 `${chDef.ruleText || ''}\n\n` +
                 `縛ったまま、目標に届いた。\n` +
                 `ここから先は制限を抱えたまま続けてもいいし、\n` +
-                `区切りをつけて次の人生へ持っていってもいい。`,
+                `ここでタイムリープして次の人生へ進んでもいい。`,
               offerLeap: true
             };
-            // 設定がONなら、そのまま区切りをつける。
+            // 設定がONなら、そのままタイムリープする。
             // 本文モーダルは出たままなので、読んでから次へ進む形になる。
             if (newState.qolToggles?.autoLeapOnChallengeClear !== false) {
               newState.endLifeRequested = true;
@@ -5938,7 +6002,16 @@ export default function App() {
       // どう接すればどうなるかは体が覚えている。
       const secLv = newState.legacyUpgrades?.auto_social_secretary || 0;
       const isSocialBanned = newState.activeChallenge === 'ch_lone_wolf' || newState.activeChallenge === 'ch_ascetic_god';
-      const socialOn = newState.qolToggles?.autoSocialRun !== false;
+      // 交流の自動消化。既定はオフ。
+      //
+      // 本人の報告（2026-12-03）:
+      //   「22歳以降くらい、勝手に金と確信が消費されてる。
+      //     まだ自動購入のアイテム買ってない。弟子の育成とか勝手にやられてるっぽい」
+      //
+      // 弟子の特訓もコーチ指導も懇親会も巡業も、資金と確信を黙って使う。
+      // 買ってもいない自動化で資源が減るのは事故でしかないので、
+      // 自分で有効にしたときだけ動かす（敏腕秘書を買うと自動で有効になる）。
+      const socialOn = newState.qolToggles?.autoSocialRun === true;
 
       // 過去に絆Lv5まで育てた弟子がいる
       const hasMasteredProtege = Object.values(newState.protegeBonds || {}).some((lv) => (lv || 0) >= 5);
@@ -6053,12 +6126,20 @@ export default function App() {
         //
         // 条件（年齢・カテゴリ・ファン数）を満たすまで待つ。
         // 待っているあいだに別の相手と結婚すると、狙いが永久に潰れる。
+        // 相手を決めていないなら、自動では誰とも付き合わない。
+        //
+        // 本人の報告（2026-12-03）:
+        //   「彼女は任意で結婚する設定のままなのに
+        //     1番最初に結婚した幼馴染と勝手に結婚してる」
+        //
+        // 「決めない」は「誰でもいい」ではなく「自分で選ぶ」の意味。
+        // 決めてある場合は、その人の条件が揃うまで誰とも会わない。
         const wishId = newState.qolToggles?.preferredPartner;
         const wishReady =
           wishId &&
           PARTNER_TYPES[wishId] &&
           PARTNER_TYPES[wishId].checkUnlock(newState, getTotalRating(newState));
-        const waitingForWish = Boolean(wishId) && !wishReady;
+        const waitingForWish = !wishId || !wishReady;
 
         if (
           !waitingForWish &&
@@ -6725,7 +6806,7 @@ export default function App() {
       // 衰え緩和を積めば低下そのものが遅くなるので、その人は長く現役でいられる。
       const careerPeak = Math.max(newState.peakRatingReached || 0, postDecayRating);
       const declineRatio = careerPeak > 0 ? postDecayRating / careerPeak : 1;
-      // 自分で区切りをつけた場合。年齢も成績も問わない
+      // 任意タイムリープを選んだ場合。年齢も成績も問わない
       const selfEnded = Boolean(newState.endLifeRequested);
       // その年齢で所属できる最低カテゴリにも残れなくなったら引退。
       // 以前は「カテゴリ0まで落ちたら」だったので、40歳が中学の部活に
@@ -6755,7 +6836,7 @@ export default function App() {
         const genNum = newState.totalGenerations || newState.generation;
         const finalCatName = CATEGORIES[newState.categoryId].name;
         const retireReason = selfEnded
-          ? '自分で区切りをつけ'
+          ? '任意タイムリープを選び'
           : noContract
           ? `どのクラブからも契約の話が来なくなり（ピーク総合${formatNum(newState.peakRatingReached, 1)}→${formatNum(postDecayRating, 1)}）`
           : `肉体の限界（${newState.age}歳）を迎え`;
@@ -6798,7 +6879,9 @@ export default function App() {
               peak: Number((newState.peakRatingReached || 0).toFixed(1)),
               fans: newState.fans || 0
             },
-            seasons: [...(newState.seasonLog || [])]
+            seasons: [...(newState.seasonLog || [])],
+            // 自分でタイムリープを選んだ人生。自動タイムリープでも閉じずに成績を見せる
+            manual: selfEnded
           }
         };
       }
@@ -7813,7 +7896,7 @@ export default function App() {
         [...(prev.completedChallenges || [])],
         chDef.id,
         'balanced',
-        prev.qolToggles || { autoGearBuy: true, autoSocialRun: true, autoCareerPath: false, hideCompleted: false },
+        prev.qolToggles || { autoGearBuy: true, autoSocialRun: false, autoCareerPath: false, hideCompleted: false },
         snapshot
       );
       return {
@@ -7908,7 +7991,7 @@ export default function App() {
         [...(prev.completedChallenges || [])],
         null,
         prev.tacticalStyle || 'balanced',
-        prev.qolToggles || { autoGearBuy: true, autoSocialRun: true, autoCareerPath: false, hideCompleted: false },
+        prev.qolToggles || { autoGearBuy: true, autoSocialRun: false, autoCareerPath: false, hideCompleted: false },
         null
       );
       return {
@@ -7959,7 +8042,7 @@ export default function App() {
       const nextQol = {
         ...prev.qolToggles,
         autoGearBuy: upg.id === 'auto_gear_agent' ? true : prev.qolToggles?.autoGearBuy !== false,
-        autoSocialRun: upg.id === 'auto_social_secretary' ? true : prev.qolToggles?.autoSocialRun !== false
+        autoSocialRun: upg.id === 'auto_social_secretary' ? true : prev.qolToggles?.autoSocialRun === true
       };
       const nextAutoActions =
         upg.id === 'auto_drill_switcher' && prev.unlocks.autoFeature
@@ -8236,7 +8319,7 @@ export default function App() {
           [...(workingPrev.completedChallenges || [])],
           null,
           workingPrev.tacticalStyle || 'balanced',
-          workingPrev.qolToggles || { autoGearBuy: true, autoSocialRun: true, autoCareerPath: false, hideCompleted: false },
+          workingPrev.qolToggles || { autoGearBuy: true, autoSocialRun: false, autoCareerPath: false, hideCompleted: false },
           null
         );
 
@@ -8368,7 +8451,7 @@ export default function App() {
           [...(workingPrev.completedChallenges || [])],
           null,
           workingPrev.tacticalStyle || 'balanced',
-          workingPrev.qolToggles || { autoGearBuy: true, autoSocialRun: true, autoCareerPath: false, hideCompleted: false },
+          workingPrev.qolToggles || { autoGearBuy: true, autoSocialRun: false, autoCareerPath: false, hideCompleted: false },
           null
         );
         return {
@@ -8383,11 +8466,16 @@ export default function App() {
     setCreatorModal((prev) => ({ ...prev, open: false }));
   };
 
-  // --- 自分でこの人生を終える（5周目から） ---
+  // --- 任意タイムリープ（8周目から・結晶強化が必要） ---
   //
   // 次のティックで引退処理に入るので、成績モーダルも演出もそのまま出る。
+  // 任意のタイムリープには、周回数と「任意タイムリープ」の両方が要る。
+  // 本人の指示（2026-12-03）:
+  //   「自由にタイムリープできるようになるのは8週目くらいからにしたい。
+  //     アイテム購入必須にするか」
   const canEndLifeNow =
     (gameState.totalGenerations || gameState.generation || 1) >= FREE_LEAP_MIN_GEN &&
+    (gameState.legacyUpgrades?.free_leap || 0) >= 1 &&
     !gameState.isRetired &&
     gameState.age >= 15;
 
@@ -8395,7 +8483,7 @@ export default function App() {
     setGameState((prev) => {
       if (prev.isRetired) return prev;
       const next = { ...prev, endLifeRequested: true };
-      addLogMsg(next, '🌌【区切り】ここまでだ、と自分で決めた。次がある。', 'story');
+      addLogMsg(next, '⏳【任意タイムリープ】今季でこの人生を切り上げ、5歳の春へ戻ることにした。', 'story');
       return next;
     });
     setConfirmEndLife(false);
@@ -8649,7 +8737,7 @@ export default function App() {
   // 「一度やりきったものは、次の人生では手がかからない」の判定。
   // advanceOneMonth の中と同じ条件を見ている（表示と実挙動を合わせるため）。
   const autoSecLv = gameState.legacyUpgrades?.auto_social_secretary || 0;
-  const autoSocialEnabled = gameState.qolToggles?.autoSocialRun !== false;
+  const autoSocialEnabled = gameState.qolToggles?.autoSocialRun === true;
   const protegeIsAuto =
     autoSocialEnabled &&
     (autoSecLv >= 1 ||
@@ -8708,6 +8796,8 @@ export default function App() {
     if (canAscendNow) return undefined;
 
     if (truckEventModal) {
+      // 自分で戻ることを選んだ人生は、成績を見てもらうために止める
+      if (truckEventModal.manual) return undefined;
       const t = setTimeout(() => handleProceedFromTruckModal(), 1000);
       return () => clearTimeout(t);
     }
@@ -10820,10 +10910,10 @@ ${activeChObj.rewardText}`}
                         <div className="bg-slate-950 border border-slate-700 p-1.5 flex items-center justify-between gap-2">
                           <div className="min-w-0">
                             <div className="font-bold text-[9.5px] text-slate-300">
-                              この人生に区切りをつける
+                              任意タイムリープ
                             </div>
                             <div className="text-[8.5px] text-slate-500">
-                              契約が切れるのを待たずに、自分で終わらせる。今季までの成績がそのまま残る
+                              引退を待たずに5歳の春へ戻る。ここまでの成績はそのまま記録に残る
                             </div>
                           </div>
                           {!confirmEndLife ? (
@@ -10831,7 +10921,7 @@ ${activeChObj.rewardText}`}
                               onClick={() => setConfirmEndLife(true)}
                               className="px-2 py-1 bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-300 text-[9px] font-bold cursor-pointer shrink-0"
                             >
-                              終える
+                              戻る
                             </button>
                           ) : (
                             <div className="flex items-center gap-1 shrink-0">
@@ -10839,7 +10929,7 @@ ${activeChObj.rewardText}`}
                                 onClick={requestEndLife}
                                 className="px-2 py-1 bg-rose-800 hover:bg-rose-700 border border-rose-500 text-white text-[9px] font-bold cursor-pointer"
                               >
-                                ここまででいい
+                                5歳の春へ戻る
                               </button>
                               <button
                                 onClick={() => setConfirmEndLife(false)}
@@ -11408,7 +11498,7 @@ ${activeChObj.rewardText}`}
                 }}
                 className="w-full py-2 bg-purple-700 hover:bg-purple-600 border border-purple-300 text-white font-bold text-xs cursor-pointer"
               >
-                ここで区切りをつけてタイムリープする
+                ここでタイムリープする
               </button>
             )}
             <button
@@ -11818,6 +11908,21 @@ ${activeChObj.rewardText}`}
                   className="accent-sky-400"
                 />
                 縛りの目標に届いたら、その人生を終えて次へ進む
+              </label>
+
+              <label className="flex items-center gap-1.5 text-[10px] text-slate-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={gameState.qolToggles?.autoSocialRun === true}
+                  onChange={(e) =>
+                    setGameState((prev) => ({
+                      ...prev,
+                      qolToggles: { ...prev.qolToggles, autoSocialRun: e.target.checked }
+                    }))
+                  }
+                  className="accent-sky-400"
+                />
+                交流を自動で消化する（弟子・コーチ・懇親会・巡業。資金と確信を使う）
               </label>
 
               <label className="flex items-center gap-1.5 text-[10px] text-slate-300 cursor-pointer">
