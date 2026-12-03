@@ -38,7 +38,15 @@ import {
   reachedMilestone
 } from './data/romanceEvents.js';
 import { ENDING_FLAVOR, ascensionFlavor, timeLeapFlavor } from './data/flavorText.js';
-import { GENERATION_UNLOCKS, isFeatureUnlocked, newlyUnlocked } from './data/generationUnlocks.js';
+import {
+  BREAKTHROUGH_UNLOCK_GEN,
+  GEAR_UNLOCK_GEN,
+  GENERATION_UNLOCKS,
+  isFeatureUnlocked,
+  isItemUnlocked,
+  LEGACY_UNLOCK_GEN,
+  newlyUnlocked
+} from './data/generationUnlocks.js';
 
 const SAVE_KEY = 'football_chronicle_v0_12_save';
 const LEGACY_SAVE_KEYS = [
@@ -2362,7 +2370,9 @@ const UPGRADES_DEF = [
     id: 'bento_protein',
     name: '栄養弁当＆プロテイン',
     baseG: 3600,
-    basePt: 10,
+    // v0.7: 2周目に道具が開く時点では確信がまだ無い（確信は3周目から）。
+    // 2周目の道具はマイボールとこれの2つで、どちらも資金だけで買える。
+    basePt: 0,
     growth: 1.56,
     maxLv: 25,
     short: '体力・精神自然回復 +12%/Lv',
@@ -3361,6 +3371,8 @@ const computeOptimalAutoList = (s) => {
 // s を直接書き換える。呼び出し側は手動・自動のどちらでもよい。
 const applyRivalMilestone = (s, tierObj, wins, onToast) => {
   if (!tierObj || wins < 5) return;
+  // 宿敵との共闘は13周目から（v0.7 / src/data/generationUnlocks.js）
+  if (!isFeatureUnlocked('rival_coop', s.totalGenerations || s.generation, s.ascensionCount)) return;
 
   if (!s.rivalPerksUnlocked?.includes(tierObj.perkId)) {
     s.rivalPerksUnlocked = [...(s.rivalPerksUnlocked || []), tierObj.perkId];
@@ -3885,11 +3897,17 @@ export default function App() {
           // 永久に表示されず、AUTO の候補からも外れていた。
           // チュートリアルは「上の『コーン・ドリブル』で基礎を鍛えよう」と
           // 案内しているのに、そのカードが存在しない状態だった。
+          //
+          // v0.7: 周回ごとに1つずつ増やす（src/data/generationUnlocks.js）。
+          //   1周目: 技術・身体・決定の3つ（身体・決定は1周目の中で順に開く）
+          //   2周目: 練習AUTO（1枠）と道具
+          //   3周目: 戦術研究 / 4周目: 精神トレーニング
+          // 2周目以降は、その周回までに開いた練習を最初から全部使える。
           tech_drill: true,
           phy_drill: isNextGen || isTwilightChallenge,
-          tactics_video: isNextGen || isTwilightChallenge,
+          tactics_video: isTwilightChallenge || isFeatureUnlocked('tactics_drill', totalGens, ascCount),
           shoot_drill: isNextGen || isTwilightChallenge,
-          mental_image: isNextGen || isTwilightChallenge,
+          mental_image: isTwilightChallenge || isFeatureUnlocked('mental_drill', totalGens, ascCount),
           upgradesTab: isNextGen || isTwilightChallenge,
           autoFeature: isNextGen || isTwilightChallenge || persistBt.smart_auto_all,
           reincarnateTab: isNextGen || isTwilightChallenge
@@ -4826,18 +4844,10 @@ export default function App() {
         addLogMsg(s, msg, 'levelup');
         if (!suppressToast) pushToast('🔓 新練習解放！', '「身体トレーニング」が解放されました！', 'emerald');
       }
-      if (!s.unlocks.tactics_video && s.stats.phy >= 1.5) {
-        s.unlocks.tactics_video = true;
-        s.unlocks.upgradesTab = true;
-        if (s.unlocks.autoFeature && !s.autoActions.includes('tactics_video') && s.autoActions.length < s.maxAutoSlots) {
-          s.autoActions = [...s.autoActions, 'tactics_video'];
-        }
-        const msg = '【新要素解放】「戦術研究」と下部タブ「🛒 道具・投資」が解放された！';
-        s.storyFlavor = msg;
-        addLogMsg(s, msg, 'levelup');
-        if (!suppressToast) pushToast('🔓 新タブ解放！', '「戦術研究」＆「🛒 道具・投資」タブ解放！', 'sky');
-      }
-      if (!s.unlocks.shoot_drill && s.stats.iq >= 1.8) {
+      // v0.7: 1周目は技術 → 身体 → 決定 の3つだけ。
+      // 戦術研究（3周目）・精神（4周目）・練習AUTO（2周目）・道具（2周目）は
+      // 周回の解放で開く（createInitialState）。1周目の中では開かない。
+      if (!s.unlocks.shoot_drill && s.stats.phy >= 1.5) {
         s.unlocks.shoot_drill = true;
         if (s.unlocks.autoFeature && !s.autoActions.includes('shoot_drill') && s.autoActions.length < s.maxAutoSlots) {
           s.autoActions = [...s.autoActions, 'shoot_drill'];
@@ -4847,18 +4857,6 @@ export default function App() {
         addLogMsg(s, msg, 'levelup');
         if (!suppressToast) pushToast('🔓 新練習解放！', '「決定トレーニング」が解放されました！', 'rose');
       }
-      if (!s.unlocks.mental_image && s.stats.sht >= 1.8) {
-        s.unlocks.mental_image = true;
-        s.unlocks.autoFeature = true;
-        if (!s.autoActions.includes('tech_drill')) {
-          s.autoActions = ['tech_drill'];
-        }
-        const msg = '【新要素解放】「精神トレーニング」と「練習AUTO自動実行」が解放された！';
-        s.storyFlavor = msg;
-        addLogMsg(s, msg, 'levelup');
-        if (!suppressToast) pushToast('🤖 AUTO解放！', '「精神トレーニング」＆練習のAUTO自動実行が解放！', 'amber');
-      }
-
       if ((s.legacyUpgrades?.auto_drill_switcher || 0) >= 1 && s.unlocks.autoFeature) {
         s.autoActions = computeOptimalAutoList(s);
       }
@@ -8881,6 +8879,21 @@ export default function App() {
     .map((id) => GENERATION_UNLOCKS.find((u) => u.id === id))
     .filter(Boolean);
 
+  // 個々の道具・ブレイクスルー・結晶強化（v0.7）。一度でも持ったものは開いたまま
+  const gearOpen = (id) =>
+    isItemUnlocked(GEAR_UNLOCK_GEN, id, totalGens, ascCount, (gameState.manualBuyMax?.[id] || 0) > 0);
+  const btOpen = (id) =>
+    isItemUnlocked(BREAKTHROUGH_UNLOCK_GEN, id, totalGens, ascCount, Boolean(gameState.breakthroughs?.[id]));
+  const legacyOpen = (id) =>
+    isItemUnlocked(LEGACY_UNLOCK_GEN, id, totalGens, ascCount, (gameState.legacyUpgrades?.[id] || 0) > 0);
+  const anyBtOpen = BREAKTHROUGHS_DEF.some((b) => btOpen(b.id));
+  const canConviction = canUse('conviction');
+  const canFans = canUse('fans');
+  const canPosChange = canUse('pos_change');
+  const canTacticalStyle = canUse('tactical_style');
+  const canPolicyDrawer = canUse('policy_drawer');
+  const canLocalClub = canUse('local_club');
+  const canInvestment = canUse('investment');
   const canGear = canUse('gear');
   const canProtege = canUse('protege');
   const canCharm = canUse('charm');
@@ -9073,9 +9086,16 @@ ${activeChObj.rewardText}`}
           </button>
           {[
             { spd: 1, unlocked: true, tip: '1倍速' },
-            { spd: 2, unlocked: isSpeed2Unlocked, tip: 'タイムリープ結晶で「倍速思考(2x)」を購入して解放' },
-            { spd: 4, unlocked: isSpeed4Unlocked, tip: '2x解放後、タイムリープ結晶で「超加速思考(4x)」を購入して解放' },
-            { spd: 8, unlocked: isSpeed8Unlocked, tip: '上位転生の聖杯で「極限時間加速(8x)」を購入して解放' },
+            // v0.7: まだ買えない速度はボタン自体を出さない（2x=2周目 / 4x=4周目 / 8x=上位転生）
+            ...(isSpeed2Unlocked || legacyOpen('speed_2x')
+              ? [{ spd: 2, unlocked: isSpeed2Unlocked, tip: 'タイムリープ結晶で「倍速思考(2x)」を購入して解放' }]
+              : []),
+            ...(isSpeed4Unlocked || legacyOpen('speed_4x')
+              ? [{ spd: 4, unlocked: isSpeed4Unlocked, tip: '2x解放後、タイムリープ結晶で「超加速思考(4x)」を購入して解放' }]
+              : []),
+            ...(isSpeed8Unlocked || ascCount >= 1
+              ? [{ spd: 8, unlocked: isSpeed8Unlocked, tip: '上位転生の聖杯で「極限時間加速(8x)」を購入して解放' }]
+              : []),
             // テスト用。?dev=inuyuna を一度踏んだブラウザにだけ出る
             ...(devUnlocked
               ? [{ spd: TURBO_SPEED, unlocked: true, tip: 'テスト用の100倍速（1ティックで10ヶ月）' }]
@@ -9098,13 +9118,16 @@ ${activeChObj.rewardText}`}
               {spd}x
             </button>
           ))}
-          <button
-            onClick={() => setShowPolicyDrawer(true)}
-            className="px-1.5 py-0.5 text-[10px] border cursor-pointer flex items-center gap-0.5 bg-slate-950 border-sky-700 text-sky-200 hover:text-white"
-            title="自動化と、あらかじめ決めておく方針"
-          >
-            ⚙<span className="hidden sm:inline">方針・自動化</span>
-          </button>
+          {/* v0.7: 自動化は12周目から（最初から見えていると萎える。本人 2026-12-03） */}
+          {canPolicyDrawer && (
+            <button
+              onClick={() => setShowPolicyDrawer(true)}
+              className="px-1.5 py-0.5 text-[10px] border cursor-pointer flex items-center gap-0.5 bg-slate-950 border-sky-700 text-sky-200 hover:text-white"
+              title="自動化と、あらかじめ決めておく方針"
+            >
+              ⚙<span className="hidden sm:inline">方針・自動化</span>
+            </button>
+          )}
           <button
             onClick={() => setTutorialModalOpen(true)}
             className="px-1.5 py-0.5 text-[9.5px] font-mono bg-indigo-950 border border-indigo-600 text-indigo-200 hover:text-white cursor-pointer"
@@ -9165,16 +9188,23 @@ ${activeChObj.rewardText}`}
         <span className="text-amber-300" title="所持資金">
           💰{formatYen(gameState.money)}
         </span>
-        <span className="text-sky-300" title="確信">
-          🧠{formatNum(gameState.tactics)}
-        </span>
-        <span className="text-emerald-300" title={`ファン（${fanRank.title}）`}>
-          📣{formatNum(gameState.fans)}
-        </span>
-        <span className="text-purple-300" title="継承結晶（カッコ内はいまタイムリープしたときの獲得量）">
-          💎{formatNum(gameState.legacyPoints)}
-          <span className="text-emerald-400">(+{formatNum(legacyGain)})</span>
-        </span>
+        {/* v0.7: 数字も周回ごとに増える。1周目は資金だけ（確信=3周目 / ファン=9周目 / 結晶=2周目） */}
+        {canConviction && (
+          <span className="text-sky-300" title="確信">
+            🧠{formatNum(gameState.tactics)}
+          </span>
+        )}
+        {canFans && (
+          <span className="text-emerald-300" title={`ファン（${fanRank.title}）`}>
+            📣{formatNum(gameState.fans)}
+          </span>
+        )}
+        {canUse('crystals') && (
+          <span className="text-purple-300" title="継承結晶（カッコ内はいまタイムリープしたときの獲得量）">
+            💎{formatNum(gameState.legacyPoints)}
+            <span className="text-emerald-400">(+{formatNum(legacyGain)})</span>
+          </span>
+        )}
       </div>
 
       {/* ================= メインコンテンツ（1画面完全完結設計） ================= */}
@@ -9520,6 +9550,8 @@ ${activeChObj.rewardText}`}
                 { id: 'upgrades', label: '🏋 育成・装備', show: gameState.unlocks.upgradesTab },
                 {
                   id: 'social',
+                  // v0.7: 人脈・経営タブは5周目（師弟継承）から
+                  show: canUse('social_tab'),
                   // 未解放の機能名はタブに出さない（docs/GAME_DESIGN.md §21）
                   label: `🤝 人脈${canHobby && gameState.unlocks.upgradesTab ? '・経営' : ''}`
                 },
@@ -9593,7 +9625,8 @@ ${activeChObj.rewardText}`}
                     </div>
                   </div>
 
-                  {/* 出場ポジション（いつでも変更できる） */}
+                  {/* 出場ポジション（4周目から変更できる。v0.7） */}
+                  {canPosChange && (
                   <div className="bg-slate-950 border border-slate-800 p-1.5 space-y-1">
                     <div className="flex items-center justify-between gap-1 text-[9px]">
                       <span className="font-bold text-sky-300">🔄 出場ポジション</span>
@@ -9621,8 +9654,10 @@ ${activeChObj.rewardText}`}
                       })}
                     </div>
                   </div>
+                  )}
 
-                  {/* マイ戦術スタイル（戦術熟練Lvが輪廻後も永続継承！） */}
+                  {/* マイ戦術スタイル（6周目から。戦術熟練Lvは輪廻後も永続継承） */}
+                  {canTacticalStyle && (
                   <div className="bg-slate-950 border border-indigo-900/70 p-1.5 space-y-1">
                     <div className="flex items-center justify-between text-[9px]">
                       <span className="font-bold text-indigo-300 flex items-center gap-1">
@@ -9660,6 +9695,7 @@ ${activeChObj.rewardText}`}
                       })}
                     </div>
                   </div>
+                  )}
 
                   {isEuroStage && (
                     <div className="bg-indigo-950/40 border border-indigo-700 p-1.5 space-y-1">
@@ -10070,6 +10106,7 @@ ${activeChObj.rewardText}`}
                           >
                             🛒 道具・財団(今世)
                           </button>
+                          {anyBtOpen && (
                           <button
                             onClick={() => setInvestSubTab('breakthrough')}
                             className={`px-2 py-0.5 border font-bold cursor-pointer ${
@@ -10080,6 +10117,7 @@ ${activeChObj.rewardText}`}
                           >
                             ⚡ 永続ブレイクスルー
                           </button>
+                          )}
                         </>
                       ) : (
                         <span className="px-1 font-bold text-emerald-300">🏟️ 蒼空FC・永続知識・予知</span>
@@ -10124,6 +10162,7 @@ ${activeChObj.rewardText}`}
                           if (u.minAge && gameState.age < u.minAge) return false;
                           if (u.minCat && gameState.categoryId < u.minCat) return false;
                           if (u.minFans && (gameState.fans || 0) < u.minFans) return false;
+                          if (!gearOpen(u.id)) return false;
                           const curLv = gameState.upgrades?.[u.id] || 0;
                           if (hideCompleted && curLv >= u.maxLv) return false;
                           return true;
@@ -10234,7 +10273,7 @@ ${activeChObj.rewardText}`}
 
                   {bottomTab === 'upgrades' && investSubTab === 'breakthrough' && (
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1">
-                      {BREAKTHROUGHS_DEF.filter((bt) => !hideCompleted || !gameState.breakthroughs?.[bt.id]).map((bt) => {
+                      {BREAKTHROUGHS_DEF.filter((bt) => btOpen(bt.id) && (!hideCompleted || !gameState.breakthroughs?.[bt.id])).map((bt) => {
                         const unlocked = Boolean(gameState.breakthroughs?.[bt.id]);
                         const canAfford =
                           !isBtDisabledByCh &&
@@ -10277,7 +10316,8 @@ ${activeChObj.rewardText}`}
 
                   {bottomTab === 'social' && canHobby && (
                     <div className="space-y-1.5">
-                      {gameState.categoryId >= 12 ? (
+                      {/* 地元クラブへの出資は13周目から。v0.7 */}
+                      {!canLocalClub && (gameState.localClubLv || 1) <= 1 ? null : gameState.categoryId >= 12 ? (
                       <div className="bg-emerald-950/25 border border-emerald-700/80 p-1.5 space-y-1">
                         <div className="flex flex-wrap items-center justify-between gap-1">
                           <span className="font-bold text-[9.5px] text-emerald-300 flex items-center gap-1">
@@ -10432,7 +10472,8 @@ ${activeChObj.rewardText}`}
                             🧠 頭の中の知識・趣味
                           </span>
                           <div className="flex items-center gap-1 flex-wrap">
-                            {FORESIGHT_DEF.map((def) => {
+                            {/* 未来予知・相場（資金が一気に増える）は14周目から。v0.7 */}
+                            {(canInvestment || FORESIGHT_DEF.some((d) => (gameState[d.id] || 0) > 0)) && FORESIGHT_DEF.map((def) => {
                               const lv = gameState[def.id] || 0;
                               const isMax = lv >= def.maxLv;
                               const calc = calcBulkPurchase(
@@ -10464,7 +10505,8 @@ ${activeChObj.rewardText}`}
                                 </button>
                               );
                             })}
-                            {(() => {
+                            {/* スクール巡業はファンが条件なので9周目から / ブランドは15周目から。v0.7 */}
+                            {(canFans || (gameState.brandProjects?.school_tour || 0) > 0) && (() => {
                               const maxAff = Math.min(
                                 Math.floor((gameState.fans || 0) / 400),
                                 Math.floor(gameState.money / 15000)
@@ -10486,7 +10528,7 @@ ${activeChObj.rewardText}`}
                                 </button>
                               );
                             })()}
-                            {(() => {
+                            {(canBrand || (gameState.brandProjects?.sig_brand || 0) > 0) && (() => {
                               const bLv = gameState.brandProjects?.sig_brand || 0;
                               const calc = calcBulkPurchase(
                                 bLv,
@@ -10593,14 +10635,16 @@ ${activeChObj.rewardText}`}
                       })}
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => setShowPolicyDrawer(true)}
-                      className="px-1.5 py-0.5 border border-emerald-700 text-emerald-300 font-bold cursor-pointer hover:text-white"
-                      title="進路の自動選択は［⚙ 方針・自動化］で切り替える"
-                    >
-                      ⚙ 進路の自動選択: {gameState.qolToggles?.autoCareerPath ? 'ON' : 'OFF'}
-                    </button>
+                    {canPolicyDrawer && (
+                      <button
+                        type="button"
+                        onClick={() => setShowPolicyDrawer(true)}
+                        className="px-1.5 py-0.5 border border-emerald-700 text-emerald-300 font-bold cursor-pointer hover:text-white"
+                        title="進路の自動選択は［⚙ 方針・自動化］で切り替える"
+                      >
+                        ⚙ 進路の自動選択: {gameState.qolToggles?.autoCareerPath ? 'ON' : 'OFF'}
+                      </button>
+                    )}
                   </div>
 
                   {top3ClosestGenomes.length > 0 && (
@@ -10983,7 +11027,7 @@ ${activeChObj.rewardText}`}
                       </div>
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-1">
-                        {LEGACY_UPGRADES_DEF.filter((u) => !hideCompleted || (gameState.legacyUpgrades?.[u.id] || 0) < u.maxLv).map((upg) => {
+                        {LEGACY_UPGRADES_DEF.filter((u) => legacyOpen(u.id) && (!hideCompleted || (gameState.legacyUpgrades?.[u.id] || 0) < u.maxLv)).map((upg) => {
                           const curLv = gameState.legacyUpgrades?.[upg.id] || 0;
                           const isMax = curLv >= upg.maxLv;
                           const reqMissing = upg.requiresId && (gameState.legacyUpgrades?.[upg.requiresId] || 0) < 1;

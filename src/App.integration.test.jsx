@@ -203,6 +203,26 @@ describe('引退とタイムリープ（周回が到達不能だった箇所の�
     expect(next.triggeredEvents).toEqual([]);
     // 新しい周回の state には pendingModal キー自体がない（undefined）
     expect(next.pendingModal).toBeFalsy();
+
+    // v0.7 段階解放: 2周目で開くのは練習AUTOと道具まで。
+    // 戦術研究（3周目）・精神（4周目）・自動化ドロワー（12周目）はまだ出ない
+    expect(next.unlocks.autoFeature).toBe(true);
+    expect(next.unlocks.upgradesTab).toBe(true);
+    expect(next.unlocks.tactics_video).toBe(false);
+    expect(next.unlocks.mental_image).toBe(false);
+    expect(screen.queryByTitle('自動化と、あらかじめ決めておく方針')).toBeNull();
+    expect(screen.queryByTitle('確信')).toBeNull();
+  });
+
+  it('1周目は資金だけが見えていて、練習AUTOも自動化も無い（v0.7 段階解放）', async () => {
+    await startNewCareer();
+    const s = readSave();
+    expect(s.unlocks.autoFeature).toBeFalsy();
+    expect(s.unlocks.tactics_video).toBe(false);
+    expect(screen.queryByTitle('確信')).toBeNull();
+    expect(screen.queryByTitle(/^ファン/)).toBeNull();
+    expect(screen.queryByTitle(/^継承結晶/)).toBeNull();
+    expect(screen.queryByTitle('自動化と、あらかじめ決めておく方針')).toBeNull();
   });
 
   it('第2周目でも7歳の進路選択が出る（周回をまたいでも壊れない）', async () => {
