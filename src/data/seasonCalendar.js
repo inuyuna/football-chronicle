@@ -320,7 +320,9 @@ export function benchResult(rand) {
 //   序列: スタメン（要求の95%以上）1.0 / ベンチ 0.6 / 補欠 0.3
 // 試合で入るのは勝利給（上の MATCH_MONEY_SCALE）だけ。
 export const STUDENT_MAX_CAT = 6;
-export const ALLOWANCE_RATIO = 0.4; // 1ヶ月あたり、カテゴリ基準額の4割
+// 1ヶ月あたり、カテゴリ基準額の25%（年3.0倍）。旧方式の学生の試合賞金は、勝率0%で年1.2倍・勝率50%で年3.85倍。
+// 4割（年4.8倍）だと1周目の負けている子どもの収入が4倍になるので、平均より少し下に置いた
+export const ALLOWANCE_RATIO = 0.25;
 export const isStudentCategory = (catId) => catId <= STUDENT_MAX_CAT;
 export const monthlyAllowance = (baseReward) => Math.round((baseReward || 0) * ALLOWANCE_RATIO);
 

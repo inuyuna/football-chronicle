@@ -171,7 +171,7 @@ describe('クラブから入るお金（本人指示 2026-12-04）', () => {
   it('学生は試合結果に関係なく月のお小遣い。大学は仕送り', () => {
     const kids = clubContract({ catId: 0, age: 6, baseReward: 800, rating: 1, reqRating: 0 });
     expect(kids.kind).toBe('お小遣い');
-    expect(kids.monthly).toBe(320);
+    expect(kids.monthly).toBe(200);
     expect(clubContract({ catId: 6, age: 20, baseReward: 14500, rating: 1, reqRating: 58 }).kind).toBe('仕送り');
   });
 
