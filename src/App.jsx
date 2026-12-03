@@ -12187,6 +12187,17 @@ ${activeChObj.rewardText}`}
                 <div className="text-[11px] text-slate-200 leading-relaxed whitespace-pre-line bg-slate-950/70 border border-slate-800 p-2">
                   {u.flavor}
                 </div>
+                {/* 使い方。オーナー「新要素は出てくるたびに細かく説明をしてあげて」（2026-12-04） */}
+                {u.howTo?.length > 0 && (
+                  <div className="text-[10.5px] text-slate-300 bg-sky-950/30 border border-sky-900/70 p-2 space-y-0.5">
+                    <div className="font-bold text-sky-300">使い方</div>
+                    <ul className="list-disc pl-4 space-y-0.5 leading-relaxed">
+                      {u.howTo.map((line) => (
+                        <li key={line}>{line}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
               </div>
             ))}
 

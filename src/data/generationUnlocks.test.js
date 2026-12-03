@@ -24,6 +24,13 @@ describe('周回ごとの段階解放（v0.7）', () => {
     }
   });
 
+  // オーナー「新要素は出てくるたびに細かく説明をしてあげて」（2026-12-04）
+  it('どの解放にも使い方の説明がある', () => {
+    for (const u of GENERATION_UNLOCKS) {
+      expect(u.howTo?.length, u.id).toBeGreaterThan(0);
+    }
+  });
+
   it('1周目は何も解放されていない', () => {
     expect(unlockedFeatureIds(1).size).toBe(0);
     expect(isFeatureUnlocked('gear', 1)).toBe(false);
