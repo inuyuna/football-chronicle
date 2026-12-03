@@ -39,6 +39,7 @@ import {
 } from './data/romanceEvents.js';
 import { ENDING_FLAVOR, ascensionFlavor, timeLeapFlavor } from './data/flavorText.js';
 import { CLUB_NAME_MAX_LEN, pickClubName } from './data/clubNames.js';
+import { earnedTitleIds, equippedTitle, TITLES } from './data/titles.js';
 import {
   BREAKTHROUGH_UNLOCK_GEN,
   GEAR_UNLOCK_GEN,
@@ -3735,6 +3736,7 @@ export default function App() {
         cryptoLv: 0,
         manualBuyMax: {},
         customClubNames: {},
+        equippedTitle: null,
         homeClubName: '蒼空FC'
       },
       inheritedBreakthroughs = {},
@@ -4008,6 +4010,7 @@ export default function App() {
         ),
         clubSlot: isTwilightChallenge ? 'cat7' : 'cat0',
         customClubNames: { ...(persistentPerks.customClubNames || {}) },
+        equippedTitle: persistentPerks.equippedTitle || null,
         euroCountry: 'england',
 
         age: startAge,
@@ -4256,6 +4259,7 @@ export default function App() {
         // v0.7.1 より前のセーブには枠が無い。いまのカテゴリの枠として扱う（名前の書き換え用）
         clubSlot: parsed.clubSlot || `cat${parsed.categoryId || 0}`,
         customClubNames: parsed.customClubNames || {},
+        equippedTitle: parsed.equippedTitle || null,
         qolToggles: {
           autoGearBuy: parsed.qolToggles?.autoGearBuy !== undefined ? Boolean(parsed.qolToggles.autoGearBuy) : true,
           // 旧既定は ON だった。秘書を買っていないのに ON のまま保存されているセーブは、
@@ -8345,6 +8349,7 @@ export default function App() {
         cryptoLv: prev.cryptoLv || 0,
         manualBuyMax: { ...(prev.manualBuyMax || {}) },
         customClubNames: { ...(prev.customClubNames || {}) },
+        equippedTitle: prev.equippedTitle || null,
         homeClubName: prev.homeClubName
       };
 
@@ -8420,6 +8425,7 @@ export default function App() {
           cryptoLv: prev.cryptoLv || 0,
           manualBuyMax: { ...(prev.manualBuyMax || {}) },
         customClubNames: { ...(prev.customClubNames || {}) },
+        equippedTitle: prev.equippedTitle || null,
         homeClubName: prev.homeClubName
         },
         prev.breakthroughs,
@@ -8517,6 +8523,7 @@ export default function App() {
           cryptoLv: snap ? snap.cryptoLv || 0 : prev.cryptoLv || 0,
           manualBuyMax: { ...(prev.manualBuyMax || {}) },
         customClubNames: { ...(prev.customClubNames || {}) },
+        equippedTitle: prev.equippedTitle || null,
         homeClubName: prev.homeClubName
         },
         snap ? snap.breakthroughs : prev.breakthroughs,
@@ -8848,6 +8855,7 @@ export default function App() {
             cryptoLv: workingPrev.cryptoLv || 0,
             manualBuyMax: { ...(workingPrev.manualBuyMax || {}) },
         customClubNames: { ...(workingPrev.customClubNames || {}) },
+        equippedTitle: workingPrev.equippedTitle || null,
         homeClubName: workingPrev.homeClubName
           },
           {},
@@ -8982,6 +8990,7 @@ export default function App() {
             cryptoLv: workingPrev.cryptoLv || 0,
             manualBuyMax: { ...(workingPrev.manualBuyMax || {}) },
         customClubNames: { ...(workingPrev.customClubNames || {}) },
+        equippedTitle: workingPrev.equippedTitle || null,
         homeClubName: workingPrev.homeClubName
           },
           workingPrev.breakthroughs,
@@ -9143,7 +9152,6 @@ export default function App() {
   const stage = getCareerStageInfo(gameState.age, gameState.maxRetireAge);
   const currentHeight = getDynamicHeight(gameState.age, gameState.targetHeight);
   const squadRole = getSquadRoleInfo(rating, gameState.categoryId);
-  const unrivaledRank = getUnrivaledRank(gameState.age, rating, gameState.totalGenerations || gameState.generation);
   const fanRank = getFanRankInfo(gameState.fans || 0);
   const { effMaxStam, effMaxMent } = getEffectiveMaxResources(gameState);
   const activeSynergies = getActiveSynergies(gameState);
@@ -9623,9 +9631,14 @@ ${activeChObj.rewardText}`}
             </span>
           )}
           <span className="font-bold text-xs text-slate-100 truncate">{gameState.playerName}</span>
-          <span className={`hidden sm:inline font-mono text-[8.5px] font-bold px-1.5 py-0.2 border shrink-0 ${unrivaledRank.badge}`}>
-            🌟 {unrivaledRank.title}
-          </span>
+          {/* 称号は自分で選ぶ（v0.7.1・Gemini 第5回答 §3-3）。押すと殿堂タブの称号一覧へ */}
+          <button
+            onClick={() => setBottomTab('hall')}
+            title="称号。殿堂・統計タブで、手に入れた称号から選んで付けられる"
+            className="font-mono text-[8.5px] font-bold px-1.5 py-0.2 border shrink-0 border-slate-500 text-slate-200 bg-slate-900 hover:bg-slate-800 cursor-pointer"
+          >
+            🏷 {equippedTitle(gameState)?.name}
+          </button>
         </div>
 
         <div className="flex items-center gap-1 shrink-0">
@@ -12118,6 +12131,45 @@ ${activeChObj.rewardText}`}
                       各カードにカーソルを合わせると、何を取って何が残っているかが出る。
                     </div>
                   </div>
+
+                  {/* 称号（v0.7.1・Gemini 第5回答 §3-3）。手に入れたものから1つ選んで付ける */}
+                  {(() => {
+                    const earned = earnedTitleIds(gameState);
+                    const current = equippedTitle(gameState);
+                    return (
+                      <div className="space-y-1">
+                        <div className="text-[9px] font-bold text-slate-200">
+                          🏷 称号（{earned.length}/{TITLES.length}）　いま：{current?.name}
+                        </div>
+                        <div className="text-[8.5px] text-slate-500">
+                          何かを成し遂げると手に入る。押すと付け替える。次の人生でも同じ称号のまま。
+                        </div>
+                        <div className="flex flex-wrap gap-1">
+                          {TITLES.map((ttl) => {
+                            const got = earned.includes(ttl.id);
+                            const on = current?.id === ttl.id;
+                            return (
+                              <button
+                                key={ttl.id}
+                                disabled={!got}
+                                onClick={() => setGameState((prev) => ({ ...prev, equippedTitle: ttl.id }))}
+                                title={got ? `条件：${ttl.how}` : ttl.hidden ? '条件不明' : `条件：${ttl.how}`}
+                                className={`px-1.5 py-0.5 border text-[9px] ${
+                                  on
+                                    ? 'bg-amber-800 border-amber-400 text-white font-bold'
+                                    : got
+                                      ? 'bg-slate-900 border-slate-600 text-slate-200 hover:bg-slate-800 cursor-pointer'
+                                      : 'bg-slate-950 border-slate-800 text-slate-600 cursor-not-allowed'
+                                }`}
+                              >
+                                {got ? ttl.name : ttl.hidden ? '？？？' : `？？？（${ttl.how}）`}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })()}
 
                   <div className="space-y-1">
                     <div className="text-[9px] font-bold text-amber-300">
