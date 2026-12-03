@@ -2916,6 +2916,36 @@ const getActiveSynergies = (s) => {
   });
 };
 
+// --- お金の倍率（スポンサー・仮想通貨・スーパーカー・ゲノム・配偶者・お守り・EDなど） ---
+// ZONE（フィーバー）の1.6倍は含めない。呼ぶ側で掛ける。
+// v0.7.0 までは simulateAutoMatch の中にあり、勝利給にしか掛かっていなかった。
+const computeMoneyMult = (s) => {
+  const isGearBanned = s.activeChallenge === 'ch_no_gear' || s.activeChallenge === 'ch_ascetic_god';
+  const u = isGearBanned ? {} : s.upgrades || {};
+  const hb = s.hobbies || {};
+  const g = s.genomes || {};
+  const fused = s.fusedGenomes || [];
+  const syns = getActiveSynergies(s);
+  const pObj = s.life?.married ? PARTNER_TYPES[s.life.partnerType] : null;
+  const euroEff = (s.categoryId >= 12 ? EURO_COUNTRIES[s.euroCountry]?.effects : null) || {};
+  return (
+    (1 + (u.sponsor_deal || 0) * 0.12) *
+    (1 + (s.cryptoLv || 0) * 0.07) *
+    (1 + (hb.supercar || 0) * 0.08) *
+    (1 + (g.hobby_master_dna || 0) * 0.04) *
+    (1 + (g.local_club_dna || 0) * 0.05) *
+    (1 + Math.min(5, g.euro_top_18_dna || 0) * 0.05) *
+    (1 + (s.clubFacilities?.fac_scout || 0) * 0.05) *
+    (euroEff.money || 1.0) *
+    (1 + (g.league_belgium_dna || 0) * 0.04) *
+    (pObj?.id === 'announcer' ? 1.15 : pObj?.id === 'actress' ? 1.22 : 1.0) *
+    (fused.includes('fused_soulmate_hobby') ? 1.18 : 1.0) *
+    (s.equippedCharms?.includes('charm_cup') ? 1.18 : 1.0) *
+    (s.unlockedEndings?.includes('ed_euro_king') ? 1.2 : 1.0) *
+    (syns.some((x) => x.id === 'syn_hometown_hero') ? 1.35 : 1.0)
+  );
+};
+
 // --- お守り＆特性最大装備枠計算（超過分は自動解除するヘルパーも併設） ---
 // お守りは全7種。拡張を積みきると全部つけられる。
 //   1（初期） + 3（結晶の器MAX） + 2（聖杯の聖櫃MAX） + 1（恋愛ゲノムLv5） = 7
@@ -5368,22 +5398,7 @@ export default function App() {
       if (isMom) s.momCount += 1;
 
       const feverMoneyMult = (s.zoneFeverMonths || 0) > 0 ? 1.6 : 1.0;
-      const activeMoneyMult =
-        (1 + (u.sponsor_deal || 0) * 0.12) *
-        (1 + (s.cryptoLv || 0) * 0.07) *
-        (1 + (hb.supercar || 0) * 0.08) *
-        (1 + (g.hobby_master_dna || 0) * 0.04) *
-        (1 + (g.local_club_dna || 0) * 0.05) *
-        (1 + Math.min(5, g.euro_top_18_dna || 0) * 0.05) *
-        (1 + (s.clubFacilities?.fac_scout || 0) * 0.05) *
-        (euroEff.money || 1.0) *
-        (1 + (g.league_belgium_dna || 0) * 0.04) *
-        (pObj?.id === 'announcer' ? 1.15 : pObj?.id === 'actress' ? 1.22 : 1.0) *
-        (fused.includes('fused_soulmate_hobby') ? 1.18 : 1.0) *
-        (s.equippedCharms?.includes('charm_cup') ? 1.18 : 1.0) *
-        (s.unlockedEndings?.includes('ed_euro_king') ? 1.2 : 1.0) *
-        (syns.some((x) => x.id === 'syn_hometown_hero') ? 1.35 : 1.0) *
-        feverMoneyMult;
+      const activeMoneyMult = computeMoneyMult(s) * feverMoneyMult;
 
       const fanMult =
         (1 + (u.school_clinic || 0) * 0.1) *
