@@ -11392,6 +11392,19 @@ ${activeChObj.rewardText}`}
                           <div className="font-bold text-purple-200">
                             記憶とゲノムを宿して5歳の春へタイムリープ（保有: 💎{formatNum(gameState.legacyPoints)}）
                           </div>
+                      {/* 引退していない人生をここから切り上げられてしまっていた（2周目で押せた。オーナー指摘 2026-12-04）。
+                          途中で戻れるのは上の「任意タイムリープ」（8周目＋結晶強化）だけ。ここは引退後だけ出す */}
+                      {!gameState.isRetired && (
+                        <div className="bg-slate-950 border border-dashed border-slate-700 p-1.5 text-[9px] text-slate-400">
+                          この人生を最後まで走り切ると、5歳の春へ戻れる（いま引退した場合の獲得予定: 💎+{formatNum(legacyGain)}）。
+                          {!canEndLifeNow && (
+                            <span className="text-slate-500">
+                              {' '}途中で切り上げる「任意タイムリープ」は{FREE_LEAP_MIN_GEN}周目から、結晶強化を買うと使える。
+                            </span>
+                          )}
+                        </div>
+                      )}
+                      {gameState.isRetired && (
                           <div className="text-[8.5px] text-purple-300/80">
                             獲得予定: 💎+{formatNum(legacyGain)}（頭の中の知識・趣味・戦術熟練・ゲノムは永続継承）
                           </div>
@@ -11425,6 +11438,7 @@ ${activeChObj.rewardText}`}
                         {LEGACY_UPGRADES_DEF.filter((u) => legacyOpen(u.id) && (!hideCompleted || (gameState.legacyUpgrades?.[u.id] || 0) < u.maxLv)).map((upg) => {
                           const curLv = gameState.legacyUpgrades?.[upg.id] || 0;
                           const isMax = curLv >= upg.maxLv;
+                      )}
                           const reqMissing = upg.requiresId && (gameState.legacyUpgrades?.[upg.requiresId] || 0) < 1;
                           const calc = calcBulkSingleResource(
                             curLv,
