@@ -47,6 +47,28 @@ import {
   LEGACY_UNLOCK_GEN,
   newlyUnlocked
 } from './data/generationUnlocks.js';
+import {
+  appearanceChance,
+  applyCupResult,
+  applyWorldCupGroup,
+  benchResult,
+  canPlayCupRound,
+  canPlayWorldCupKo,
+  categoryAbove,
+  categoryBelow,
+  cupById,
+  DRAW_REWARD_RATIO,
+  emptySeason,
+  fixturesForMonth,
+  judgeSeason,
+  leagueOf,
+  LOSS_REWARD_RATIO,
+  MATCH_GAIN_SCALE,
+  MATCH_MONEY_SCALE,
+  NATIONAL_TEAM_CATEGORY,
+  recordLeague,
+  WORLD_CUP
+} from './data/seasonCalendar.js';
 
 const SAVE_KEY = 'football_chronicle_v0_12_save';
 const LEGACY_SAVE_KEYS = [
@@ -121,6 +143,45 @@ const minCategoryForAge = (age) => {
 const CONTRACT_KEEP_RATIO = 0.72;
 // 最下層（キッズスクール）でも契約がもらえなくなる総合力。ここで現役引退。
 const CONTRACT_FLOOR_RATING = 4.5;
+
+// 一生に一度の出来事。周回をまたいで覚えておく（achievements は周回をまたいで残る）。
+// 初めてのときだけ true を返す。
+const markFirst = (s, id) => {
+  if ((s.achievements || []).includes(id)) return false;
+  s.achievements = [...(s.achievements || []), id];
+  return true;
+};
+
+// そのカテゴリに年齢的に入れるか。上位転生の段階で下限が下がる。
+// もとは試合ごとの昇格ループの中にあった（v0.7 で勝点の昇格と共用にした）。
+const isAgeEligibleForCategory = (i, age, ascCount, rating) => {
+  const nextCat = CATEGORIES[i];
+  if (!nextCat) return false;
+  if (i <= 8) {
+    const defaultMin = [5, 7, 12, 12, 15, 15, 18, 18, 18][i];
+    const effMin = ascCount >= 2 ? 5 : ascCount >= 1 && i >= 7 ? 12 : defaultMin;
+    return age >= effMin;
+  }
+  if (i === 9 || i === 10 || i === 11) {
+    // プロ契約。飛び級でも16歳、通常は18歳（高卒）から。
+    // 本人の指摘（2026-11-26）:
+    //   「3週目で13歳でJ1デビュー、18歳で欧州メガクラブ、23歳でW杯優勝みたいな
+    //     無双になってしまった。これは進行速度、成長速度が速すぎる」
+    const effMin = ascCount >= 2 ? 5 : ascCount >= 1 ? 15 : rating >= nextCat.reqRating * 1.5 ? 16 : 18;
+    return age >= effMin;
+  }
+  if (i === 12 || i === 13 || i === 14) {
+    // 海外。労働許可の都合もあって18歳が現実的な下限
+    const effMin = ascCount >= 3 ? 5 : ascCount >= 2 ? 12 : ascCount >= 1 ? 16 : 18;
+    return age >= effMin;
+  }
+  if (i === 15 || i === 16) {
+    const effMin = ascCount >= 3 ? 5 : 12;
+    return ascCount >= 1 && age >= effMin;
+  }
+  const effMin = ascCount >= 4 ? 12 : 16;
+  return ascCount >= 4 && age >= effMin;
+};
 // メディア・代表アピールが出るようになるカテゴリ。
 // 本人の指摘（2026-11-26）:「一周目からメディア代表アピールあるの変だな。消すか」
 // 取材が来るのはプロ契約（J3以上）を結んでから。
@@ -2309,8 +2370,8 @@ const BREAKTHROUGHS_DEF = [
     id: 'dense_schedule',
     name: '過密日程カレンダー',
     tag: '永続試合',
-    short: '公式戦が毎月開催になり、勝利とゲノム獲得倍増',
-    desc: '2ヶ月に1回だった公式戦が毎月開催され、試合経験・賞金・ゲノム蓄積スピードが2倍に加速する。',
+    short: '1試合ごとの賞金・確信・ゲノム蓄積が2倍',
+    desc: '連戦の中でも1試合ごとに得るものが増える。公式戦の賞金・確信・ファン・ゲノムの出場数の蓄積が2倍になる（試合数そのものは大会日程どおり）。',
     costMoney: 320000,
     costTactics: 880
   },
@@ -4231,7 +4292,7 @@ export default function App() {
       let advanced = 0;
       for (let i = 0; i < ticks; i++) {
         if (cur.isRetired) break;
-        const requested = advanceOneMonth(cur, { suppressToast: true });
+        const requested = advanceOneMonth(cur, { suppressToast: true, compactLog: true });
         advanced += 1;
         if (requested) {
           cur.pendingModal = requested;
@@ -4393,7 +4454,8 @@ export default function App() {
     // 指数を小さくしてあるので、粘れば増えるが、粘りすぎても支配的にはならない。
     const peak = Math.max(s.peakRatingReached || 0, getTotalRating(s));
     const runPeak = Math.pow(Math.max(1, peak), 0.42);
-    const runMatches = Math.pow(Math.max(0, s.matchesPlayed || 0), 0.4);
+    // v0.7 で年間の試合数が約6倍になったので、1試合あたりの係数を掛けてから数える
+    const runMatches = Math.pow(Math.max(0, (s.matchesPlayed || 0) * MATCH_GAIN_SCALE), 0.4);
     const runGoals = Math.pow(Math.max(0, (s.goals || 0) + (s.assists || 0) * 0.6), 0.38);
     const runBonus = Math.floor(runPeak + runMatches + runGoals);
 
@@ -4872,9 +4934,28 @@ export default function App() {
   );
 
   // --- 公式戦シミュレーション（100周目バランス・スコア現実化・W杯・愛児共闘対応） ---
+  // 1試合を計算して state に反映し、結果を返す。
+  // v0.7 から、どの試合をいつやるか・勝点・カップの勝ち上がり・昇降格は
+  // playMonthFixtures とシーズン末の判定（advanceOneMonth）が受け持つ。
+  // fixture: { kind: 'league'|'cup'|'intl', oppCatId, label }
   const simulateAutoMatch = useCallback(
-    (s, isCupMatch = false, suppressToast = false) => {
+    (s, fixture = { kind: 'league' }, suppressToast = false) => {
       const cat = CATEGORIES[s.categoryId] || CATEGORIES[0];
+      // 相手の基準。天皇杯で上のカテゴリと当たる、W杯で世界と当たる、など
+      const oppCat = CATEGORIES[fixture.oppCatId ?? s.categoryId] || cat;
+      const isCupMatch = fixture.kind === 'cup' || fixture.kind === 'intl';
+      const isIntl = fixture.kind === 'intl';
+      const matchLabel = fixture.label || '公式戦';
+      // 1試合あたりの係数（src/data/seasonCalendar.js）。
+      // 過密日程は v0.6 まで「試合が毎月になる」効果だった。試合数は日程で決まるようになったので、
+      // 1試合から得るものを2倍にする形で同じ意味を残す。
+      const isBtBannedHere = s.activeChallenge === 'ch_no_memory' || s.activeChallenge === 'ch_ascetic_god';
+      const denseMult = !isBtBannedHere && s.breakthroughs?.dense_schedule ? 2 : 1;
+      const moneyScale = MATCH_MONEY_SCALE * denseMult;
+      const gainScale = MATCH_GAIN_SCALE * denseMult;
+      // 出場数・勝利数などの通算（ゲノムの条件）は、期待値が gainScale になるよう
+      // この試合を「数えるか」を1回だけ抽選する。表示は整数のまま保てる。
+      const counted = nextRandom(s) < gainScale;
       const posObj = POSITIONS[s.position] || POSITIONS.CF;
       const g = s.genomes || {};
       const fused = s.fusedGenomes || [];
@@ -4987,7 +5068,7 @@ export default function App() {
 
       // 格上が相手のときのボーナス。
       // 相手の強さ（oppPower）はこの下で決めるので、ここではカテゴリの基準値で見る。
-      const isUnderdogMatch = cat.oppPower > rating;
+      const isUnderdogMatch = oppCat.oppPower > rating;
       const underdogBoost =
         isUnderdogMatch
           ? 1 +
@@ -5096,7 +5177,7 @@ export default function App() {
       // 旧式は rating（能力値の合計）の 0.62倍だった。
       // 倍率が相手に反映されないので、実測で 250試合248勝になっていた。
       const OPP_CHASE = (s.ascensionCount || 0) >= 1 ? 0.45 : 0.74;
-      const dynamicFloor = Math.max(cat.oppPower, rawMyPower * OPP_CHASE, rating * 0.5);
+      const dynamicFloor = Math.max(oppCat.oppPower, rawMyPower * OPP_CHASE, rating * 0.5);
       const oppPower = dynamicFloor * streakOppScale * (isCupMatch ? 1.15 : 1.0);
 
       const ratio = myTeamPower / Math.max(1, oppPower);
@@ -5127,7 +5208,7 @@ export default function App() {
         earlyGenScale,
         myTeamPower,
         oppChase: OPP_CHASE,
-        catOpp: cat.oppPower,
+        catOpp: oppCat.oppPower,
         chaseOpp: rawMyPower * OPP_CHASE,
         ratingOpp: rating * 0.5,
         streakOppScale,
@@ -5156,25 +5237,23 @@ export default function App() {
       const isWin = myGoals > oppGoals;
       const isDraw = myGoals === oppGoals;
 
-      const isIntlCupYear = isCupMatch && s.month === 12 && s.age >= 18 && s.age % 4 === 2 && s.categoryId >= 11;
-
       s.matchesPlayed += 1;
-      s.careerTotalMatches = (s.careerTotalMatches || 0) + 1;
+      if (counted) s.careerTotalMatches = (s.careerTotalMatches || 0) + 1;
 
       // 試合に出ること自体が戦術眼の経験になる。
       // 確信の供給が練習とスクール巡業に偏っていて、
       // 巡業を回さないと道具も施設も買えない状態になっていたため。
-      const matchTacticsGain = (1.8 + s.categoryId * 1.4) * (isWin ? 1.6 : isDraw ? 1.2 : 1.0);
+      const matchTacticsGain = (1.8 + s.categoryId * 1.4) * (isWin ? 1.6 : isDraw ? 1.2 : 1.0) * gainScale;
       s.tactics = Number((s.tactics + matchTacticsGain).toFixed(1));
-      s.careerPosMatches[s.position] = (s.careerPosMatches[s.position] || 0) + 1;
+      if (counted) s.careerPosMatches[s.position] = (s.careerPosMatches[s.position] || 0) + 1;
 
-      if (['CB', 'GK', 'SB'].includes(s.position)) {
+      if (counted && ['CB', 'GK', 'SB'].includes(s.position)) {
         s.careerDefMatches = (s.careerDefMatches || 0) + 1;
       }
-      if (s.careerPath === 'overseas_acad') {
+      if (counted && s.careerPath === 'overseas_acad') {
         s.careerPathMatches.overseas_acad = (s.careerPathMatches.overseas_acad || 0) + 1;
       }
-      if (s.categoryId >= 12 && s.euroCountry) {
+      if (counted && s.categoryId >= 12 && s.euroCountry) {
         s.euroMastery = {
           ...(s.euroMastery || {}),
           [s.euroCountry]: ((s.euroMastery || {})[s.euroCountry] || 0) + (isWin ? 2 : 1)
@@ -5211,11 +5290,11 @@ export default function App() {
       myG = Math.min(3, myG);
       myA = Math.min(2, myA);
 
-      if (s.bodyType === 'giant' && ['OMF', 'WG'].includes(s.position)) {
+      if (counted && s.bodyType === 'giant' && ['OMF', 'WG'].includes(s.position)) {
         s.secretGiantAtkContrib = (s.secretGiantAtkContrib || 0) + myG + myA;
       }
 
-      if (s.life?.childActive) {
+      if (counted && s.life?.childActive) {
         s.life.childRating = Number(((s.life.childRating || 18) + (isWin ? 1.4 : 0.5)).toFixed(1));
         if (isWin) {
           if (s.life.childGender === 'daughter') {
@@ -5234,7 +5313,7 @@ export default function App() {
       // 無失点試合。守備の選手の年間成績として意味を持つ
       if (oppGoals === 0) {
         s.cleanSheets = (s.cleanSheets || 0) + 1;
-        s.careerCleanSheets = (s.careerCleanSheets || 0) + 1;
+        if (counted) s.careerCleanSheets = (s.careerCleanSheets || 0) + 1;
       }
 
       const isMom = isWin && (myG + myA >= 2 || (['CB', 'GK'].includes(s.position) && oppGoals === 0));
@@ -5273,68 +5352,45 @@ export default function App() {
       if (isWin) {
         s.wins += 1;
         s.winStreak += 1;
-        s.careerWins = (s.careerWins || 0) + 1;
-        s.careerBodyWins[s.bodyType] = (s.careerBodyWins[s.bodyType] || 0) + 1;
-        if (s.careerPath) {
-          s.careerPathWins[s.careerPath] = (s.careerPathWins[s.careerPath] || 0) + 1;
-        }
-        if (s.careerPath === 'uni_club') {
-          s.careerUniPoints = (s.careerUniPoints || 0) + 2;
-        }
-        if (s.categoryId >= 13) {
-          s.careerEuroCcWins = (s.careerEuroCcWins || 0) + 1;
-        }
-        if (s.categoryId >= 14) {
-          s.careerWorldWins = (s.careerWorldWins || 0) + 1;
-        }
-        if (s.age >= 35) {
-          s.secretVeteranWins = (s.secretVeteranWins || 0) + 1;
-        }
-        if (s.bodyType === 'agile' && ['GK', 'CB'].includes(s.position)) {
-          s.secretSmallDefWins = (s.secretSmallDefWins || 0) + 1;
+        if (counted) {
+          s.careerWins = (s.careerWins || 0) + 1;
+          s.careerBodyWins[s.bodyType] = (s.careerBodyWins[s.bodyType] || 0) + 1;
+          if (s.careerPath) {
+            s.careerPathWins[s.careerPath] = (s.careerPathWins[s.careerPath] || 0) + 1;
+          }
+          if (s.careerPath === 'uni_club') {
+            s.careerUniPoints = (s.careerUniPoints || 0) + 2;
+          }
+          if (s.categoryId >= 13) {
+            s.careerEuroCcWins = (s.careerEuroCcWins || 0) + 1;
+          }
+          // 世界の舞台での勝利。旧W杯の段（cat14）が無くなったので、W杯の試合も数える
+          if (s.categoryId >= 14 || isIntl) {
+            s.careerWorldWins = (s.careerWorldWins || 0) + 1;
+          }
+          if (s.age >= 35) {
+            s.secretVeteranWins = (s.secretVeteranWins || 0) + 1;
+          }
+          if (s.bodyType === 'agile' && ['GK', 'CB'].includes(s.position)) {
+            s.secretSmallDefWins = (s.secretSmallDefWins || 0) + 1;
+          }
         }
 
-        addZoneCharge(s, isIntlCupYear ? 45 : isCupMatch ? 24 : 11, suppressToast);
+        addZoneCharge(s, (isIntl ? 45 : isCupMatch ? 24 : 11) * gainScale, suppressToast);
 
-        if (isCupMatch) {
-          s.cupsWon = (s.cupsWon || 0) + 1;
-          if (s.cupsWon >= 3 && !s.unlockedCharms.includes('charm_cup')) {
-            s.unlockedCharms = [...s.unlockedCharms, 'charm_cup'];
-            if (!suppressToast) {
-              pushToast('🏅 絆のお守り獲得', '「黄金キャプテンマーク」を獲得した！', 'amber');
-            }
-          }
-          if (s.careerPath === 'underdog_hs') {
-            s.careerUnderdogCups = (s.careerUnderdogCups || 0) + 1;
-          }
-        }
-        if (isIntlCupYear) {
-          s.intlCupsWon = (s.intlCupsWon || 0) + 1;
-          if (!suppressToast) {
-            pushToast(
-              `🌍🏆 インターナショナル・カップ優勝！(通算${s.intlCupsWon}度目)`,
-              '永久トロフィー効果：全戦力+5% / 獲得結晶+8% が加算！',
-              'amber'
-            );
-          }
-        }
+        // 大会の優勝（cupsWon・intlCupsWon）は、勝ち上がりを見ている playMonthFixtures が数える
 
         const streakBonus = 1 + Math.min(1.0, s.winStreak * 0.06);
         const momMult = isMom ? 1.45 : 1.0;
-        const cupMult = isIntlCupYear ? 4.0 : isCupMatch ? 2.1 : 1.0;
-        const rewardG = Math.round(cat.baseReward * activeMoneyMult * streakBonus * momMult * cupMult);
-        const gainFans = Math.round(cat.fanGain * fanMult * momMult * cupMult);
+        const cupMult = isCupMatch ? 2.1 : 1.0;
+        const rewardG = Math.round(cat.baseReward * activeMoneyMult * streakBonus * momMult * cupMult * moneyScale);
+        const gainFans = Math.round(cat.fanGain * fanMult * momMult * cupMult * gainScale);
 
         s.money += rewardG;
         s.fans += gainFans;
         s.tactics = Number(
-          (s.tactics + (isIntlCupYear ? 15 : isCupMatch ? 5 : 2) * feverMoneyMult * tStyle.ptGainMult).toFixed(1)
+          (s.tactics + (isIntl ? 15 : isCupMatch ? 5 : 2) * feverMoneyMult * tStyle.ptGainMult * gainScale).toFixed(1)
         );
-
-        const activeRivalTitle =
-          s.categoryId >= 12
-            ? EURO_COUNTRIES[s.euroCountry]?.rivalName || '欧州スター'
-            : RIVAL_TIERS[s.rival?.tierIdx || 0]?.name || '宿敵';
 
         s.lastMatchReport = {
           result: 'WIN',
@@ -5344,52 +5400,30 @@ export default function App() {
           myG,
           myA,
           rewardG,
-          note: `${
-            isIntlCupYear
-              ? '🌍🏆 インターナショナル・カップ世界制覇！'
-              : isCupMatch
-                ? `🏆宿敵(${activeRivalTitle})撃破カップ優勝！`
-                : '公式戦勝利'
-          }（${s.winStreak}連勝） +${formatYen(rewardG)}`
+          note: `${matchLabel} 勝利（${s.winStreak}連勝） +${formatYen(rewardG)}`
         };
 
-        if (isCupMatch || isMom) {
-          const highlights = isIntlCupYear
-            ? [
-                `後半ロスタイム：4年に1度の世界インターナショナル・カップ決勝、世界の強豪と死闘！`,
-                `「これが俺たちのフットボールだ！」${s.playerName}のスーパーゴールで世界王座を掴み取った！`,
-                `試合終了：${myGoals}-${oppGoals}で世界制覇！永久トロフィー（戦力+5%/結晶+8%）を獲得！`
-              ]
-            : isCupMatch
-              ? [
-                  `前半34分：カップ決勝の舞台で宿敵「${activeRivalTitle}」と激しく火花を散らす！`,
-                  `後半81分：${s.playerName}が宿敵のマークを振り切り、決勝ゴールを叩き込む！`,
-                  `試合終了：${myGoals}-${oppGoals}で宿敵を撃破しカップ制覇！観客が総立ちで歓喜！`
-                ]
-              : [
-                  `前半28分：${
-                    s.life?.childActive
-                      ? `愛児(${s.life.childGender === 'daughter' ? '娘' : '息子'})との親子ワンツーから`
-                      : protegeObj
-                        ? `愛弟子・${protegeObj.name}との完璧なワンツーから`
-                        : `${tStyle.name}の連動から`
-                  }中盤を突破し決定機を演出！`,
-                  `後半74分：${s.playerName}がペナルティエリア内で冷静に相手DFをかわし、ゴール隅へ突き刺す！`,
-                  `試合終了：${myGoals}-${oppGoals}で劇的勝利！スタジアムが「${s.playerName}」コールに包まれた！`
-                ];
+        // ハイライトは MOM の試合だけ書き換える。ログには出さない（月のまとめに入る）
+        if (isMom) {
+          const highlights = [
+            `前半28分：${
+              s.life?.childActive
+                ? `愛児(${s.life.childGender === 'daughter' ? '娘' : '息子'})との親子ワンツーから`
+                : protegeObj
+                  ? `愛弟子・${protegeObj.name}との完璧なワンツーから`
+                  : `${tStyle.name}の連動から`
+            }中盤を突破し決定機を演出。`,
+            `後半74分：${s.playerName}がペナルティエリア内で相手DFをかわし、ゴール隅へ流し込む。`,
+            `試合終了：${matchLabel}、${myGoals}-${oppGoals}で勝利。`
+          ];
           s.lastHighlightLines = highlights;
           s.storyFlavor = highlights[1];
-          addLogMsg(
-            s,
-            `⚽ ${isIntlCupYear ? '【世界W杯制覇】' : isCupMatch ? '【カップ決勝・宿敵撃破】' : '【MOM活躍】'}${myGoals}-${oppGoals} (${myG}G${myA}A) 賞金+${formatYen(rewardG)}`,
-            'match'
-          );
         }
       } else if (isDraw) {
         s.winStreak = 0;
-        const rewardG = Math.round(cat.baseReward * 0.45 * activeMoneyMult);
+        const rewardG = Math.round(cat.baseReward * DRAW_REWARD_RATIO * activeMoneyMult * moneyScale);
         s.money += rewardG;
-        s.fans += Math.round(cat.fanGain * 0.3 * fanMult);
+        s.fans += Math.round(cat.fanGain * 0.3 * fanMult * gainScale);
         s.lastMatchReport = {
           result: 'DRAW',
           score: `${myGoals}-${oppGoals}`,
@@ -5398,11 +5432,12 @@ export default function App() {
           myG,
           myA,
           rewardG,
-          note: `引き分け（連勝ストップ） +${formatYen(rewardG)}`
+          note: `${matchLabel} 引き分け +${formatYen(rewardG)}`
         };
       } else {
         s.winStreak = 0;
-        const rewardG = Math.round(cat.baseReward * 0.2 * activeMoneyMult);
+        // 負けは賞金なし（spec5 §2-1-3）。負けても稼げたので、勝てないカテゴリに居座れていた
+        const rewardG = Math.round(cat.baseReward * LOSS_REWARD_RATIO * activeMoneyMult * moneyScale);
         s.money += rewardG;
         s.lastMatchReport = {
           result: 'LOSS',
@@ -5412,102 +5447,334 @@ export default function App() {
           myG,
           myA,
           rewardG,
-          note: `惜敗（能力を鍛えて再戦だ） +${formatYen(rewardG)}`
+          note: `${matchLabel} 敗戦`
         };
       }
 
-      const newRating = getTotalRating(s);
-      const ascCount = s.ascensionCount || 0;
-      // --- 降格判定 ---
-      // 衰えて今のカテゴリの要求を大きく下回ったら、下のリーグへ落ちる。
-      // 最下層でも契約がもらえなくなったら、そこで現役生活が終わる。
-      // 「何歳で強制引退」ではなく「通用しなくなったら引退」という形にする。
-      const floorCat = minCategoryForAge(s.age);
-      while (
-        s.categoryId > floorCat &&
-        newRating < CATEGORIES[s.categoryId].reqRating * CONTRACT_KEEP_RATIO
-      ) {
-        const fromCat = CATEGORIES[s.categoryId];
-        s.categoryId -= 1;
-        const toCat = CATEGORIES[s.categoryId];
-        s.clubName = toCat.clubDefault;
-        const relMsg = `📉【契約打ち切り】${fromCat.name}での契約を更新されず、${toCat.name}へ。「もう以前の動きではない」とコーチは言った。`;
-        s.storyFlavor = relMsg;
-        addLogMsg(s, relMsg, 'story');
+      return {
+        res: isWin ? 'W' : isDraw ? 'D' : 'L',
+        myGoals,
+        oppGoals,
+        myG,
+        myA,
+        rewardG: s.lastMatchReport?.rewardG || 0
+      };
+    },
+    [addZoneCharge]
+  );
+
+  // 上のカテゴリへ移る。勝点での昇格（via='points'）とスカウト（via='scout'）で共用。
+  const promoteTo = useCallback(
+    (s, i, { via = 'points', points = null, suppressToast = false } = {}) => {
+      const nextCat = CATEGORIES[i];
+      if (!nextCat) return;
+      const firstPro = i >= 9 && !(s.achievements || []).includes('j_leaguer');
+      s.categoryId = i;
+      // 到達した最高カテゴリ。衰えて降格してもここは下がらない。
+      // 上位転生の条件判定に使う（寿命で引退したあとでも転生できるように）
+      s.peakCategoryId = Math.max(s.peakCategoryId || 0, i);
+      s.clubName = nextCat.clubDefault;
+      const bonus = Math.round(nextCat.baseReward * 1.6);
+      s.money += bonus;
+      if (i >= 9 && !s.achievements.includes('j_leaguer')) {
+        s.achievements = [...s.achievements, 'j_leaguer'];
+      }
+      // 欧州に上がったら、決めておいた国のクラブへ移る。
+      // 本人の指摘（2026-11-26）:
+      //   「海外一部クラブをクリックしないと二部のまま移籍しないのはおかしい」
+      if (i >= 12) {
+        const wanted = s.qolToggles?.preferredEuroCountry;
+        if (wanted && EURO_COUNTRIES[wanted] && s.euroCountry !== wanted) {
+          s.euroCountry = wanted;
+          s.clubName = `${EURO_COUNTRIES[wanted].name}・トップクラブ`;
+        }
+      }
+      if (i >= 12 && !s.achievements.includes('overseas')) {
+        s.achievements = [...s.achievements, 'overseas'];
+      }
+      // 「世界制覇の記念メダル」は欧州CC強豪（cat13）到達で手に入る
+      if (i >= 13 && !s.unlockedCharms.includes('charm_champion')) {
+        s.unlockedCharms = [...s.unlockedCharms, 'charm_champion'];
+        addLogMsg(s, '🏅【お守り獲得】「世界制覇の記念メダル」を手に入れた。', 'levelup');
         if (!suppressToast) {
-          pushToast('📉 降格', `${toCat.name}へ落ちた`, 'rose');
+          pushToast('🏅 お守り獲得', '「世界制覇の記念メダル」を手に入れた', 'amber');
         }
       }
 
-      for (let i = s.categoryId + 1; i < CATEGORIES.length; i++) {
-        const nextCat = CATEGORIES[i];
-        let unlockedByAge = false;
-        if (i <= 8) {
-          const defaultMin = [5, 7, 12, 12, 15, 15, 18, 18, 18][i];
-          const effMin = ascCount >= 2 ? 5 : ascCount >= 1 && i >= 7 ? 12 : defaultMin;
-          unlockedByAge = s.age >= effMin;
-        } else if (i === 9 || i === 10 || i === 11) {
-          // プロ契約。飛び級でも16歳、通常は18歳（高卒）から。
-          // 本人の指摘（2026-11-26）:
-          //   「3週目で13歳でJ1デビュー、18歳で欧州メガクラブ、23歳でW杯優勝みたいな
-          //     無双になってしまった。これは進行速度、成長速度が速すぎる」
-          const effMin = ascCount >= 2 ? 5 : ascCount >= 1 ? 15 : newRating >= nextCat.reqRating * 1.5 ? 16 : 18;
-          unlockedByAge = s.age >= effMin;
-        } else if (i === 12 || i === 13 || i === 14) {
-          // 海外・代表。労働許可の都合もあって18歳が現実的な下限
-          const effMin = ascCount >= 3 ? 5 : ascCount >= 2 ? 12 : ascCount >= 1 ? 16 : 18;
-          unlockedByAge = s.age >= effMin;
-        } else if (i === 15 || i === 16) {
-          const effMin = ascCount >= 3 ? 5 : 12;
-          unlockedByAge = ascCount >= 1 && s.age >= effMin;
-        } else {
-          const effMin = ascCount >= 4 ? 12 : 16;
-          unlockedByAge = ascCount >= 4 && s.age >= effMin;
-        }
+      // 文面は淡々と（docs/gemini/2026-12-04_gemini_spec5.md §4 の文例）
+      const genNum = s.totalGenerations || s.generation || 1;
+      const head = via === 'scout'
+        ? `🔭【スカウト】${s.age}歳。${nextCat.name}から声がかかった。`
+        : `📈【昇格】勝点${points}。${nextCat.name}へ上がる。`;
+      let body = '';
+      if (firstPro) {
+        body = `プロ契約の書類にサインをした。昨日までと同じボールを蹴っているはずなのに、芝の匂いも、スタンドの視線もまるで違う。${s.playerName}はようやく、スタートラインに立った。`;
+      } else if (via === 'points' && genNum >= 2 && !s.promotedThisLife) {
+        body = '以前にも見た景色だ。だが、あの頃より少しだけ周囲の動きがゆっくり見える。積み重ねた記憶が、確かに足元を支えている。';
+      }
+      if (via === 'points') s.promotedThisLife = true;
+      const msg = body ? `${head}${body}（祝儀 +${formatYen(bonus)}）` : `${head}（祝儀 +${formatYen(bonus)}）`;
+      s.storyFlavor = msg;
+      addLogMsg(s, msg, 'levelup');
+      if (!suppressToast) {
+        pushToast(firstPro ? `📝 初のプロ契約 ${nextCat.name}` : `📈 昇格 ${nextCat.name}`, `祝儀 +${formatYen(bonus)}`, 'amber');
+      }
+    },
+    [pushToast]
+  );
 
-        if (unlockedByAge && newRating >= nextCat.reqRating) {
-          s.categoryId = i;
-          // 到達した最高カテゴリ。衰えて降格してもここは下がらない。
-          // 上位転生の条件判定に使う（寿命で引退したあとでも転生できるように）
-          s.peakCategoryId = Math.max(s.peakCategoryId || 0, i);
-          s.clubName = nextCat.clubDefault;
-          const bonus = Math.round(nextCat.baseReward * 1.6);
-          s.money += bonus;
-          if (i >= 9 && !s.achievements.includes('j_leaguer')) {
-            s.achievements = [...s.achievements, 'j_leaguer'];
-          }
-          // 欧州に上がったら、決めておいた国のクラブへ移る。
-          // 本人の指摘（2026-11-26）:
-          //   「海外一部クラブをクリックしないと二部のまま移籍しないのはおかしい」
-          if (i >= 12) {
-            const wanted = s.qolToggles?.preferredEuroCountry;
-            if (wanted && EURO_COUNTRIES[wanted] && s.euroCountry !== wanted) {
-              s.euroCountry = wanted;
-              s.clubName = `${EURO_COUNTRIES[wanted].name}・トップクラブ`;
-            }
-          }
-          if (i >= 12 && !s.achievements.includes('overseas')) {
-            s.achievements = [...s.achievements, 'overseas'];
-          }
-          // 「世界制覇の記念メダル」は欧州CC強豪（cat13）到達で手に入る設定なのに、
-          // それを解放する処理がどこにも無く、永久に入手できなかった。
-          if (i >= 13 && !s.unlockedCharms.includes('charm_champion')) {
-            s.unlockedCharms = [...s.unlockedCharms, 'charm_champion'];
-            addLogMsg(s, '🏅【お守り獲得】「世界制覇の記念メダル」を手に入れた！', 'levelup');
-            if (!suppressToast) {
-              pushToast('🏅 お守り獲得', '「世界制覇の記念メダル」を手に入れた！', 'amber');
-            }
-          }
-          const promoFlavor = `🔥【異例の昇格劇】「${s.age}歳で${nextCat.name}に昇格だと…！？ 歴史が動いたぞ！」周囲のスカウトや記者たちが騒然としている！（祝儀 +${formatYen(bonus)}）`;
-          s.storyFlavor = promoFlavor;
-          addLogMsg(s, promoFlavor, 'levelup');
-          if (!suppressToast) {
-            pushToast(`🔥 昇格！${nextCat.name}`, `祝儀 +${formatYen(bonus)} を獲得！`, 'amber');
-          }
+  const relegateTo = useCallback(
+    (s, i, { reason = 'points', points = null, suppressToast = false } = {}) => {
+      const fromCat = CATEGORIES[s.categoryId];
+      const toCat = CATEGORIES[i];
+      if (!toCat) return;
+      s.categoryId = i;
+      s.clubName = toCat.clubDefault;
+      const first = markFirst(s, 'first_relegation');
+      const head = reason === 'contract'
+        ? `📉【契約打ち切り】${fromCat.name}での契約を更新されず、${toCat.name}へ。「もう以前の動きではない」とコーチは言った。`
+        : `📉【降格】勝点${points}。${fromCat.name}に残れず、${toCat.name}へ。`;
+      const body = first && reason !== 'contract'
+        ? '最終節の笛が鳴った瞬間、降格が決まった。どれだけ長くこのピッチに立っていようと、勝点を積み上げられなければ居場所は失われる。勝負の世界は、情熱だけでは許してくれない。'
+        : '';
+      const msg = head + body;
+      s.storyFlavor = msg;
+      addLogMsg(s, msg, 'story');
+      if (!suppressToast) {
+        pushToast('📉 降格', `${toCat.name}へ`, 'rose');
+      }
+    },
+    [pushToast]
+  );
+
+  // 総合力で上のカテゴリから声がかかる（スカウト）。
+  // 上位転生前は学生年代からの入口（J3まで）だけ。大人のリーグに入ったら勝点で上がる。
+  // 本人の指摘（2026-12-04）:「3週目でJ1加入…J1に入れるのは早すぎるし、勝てなさすぎる」
+  // 上位転生を経ていれば、従来どおりどこからでも声がかかる。
+  const tryScoutPromotion = useCallback(
+    (s, suppressToast = false) => {
+      const ascCount = s.ascensionCount || 0;
+      if (ascCount === 0 && s.categoryId >= 7) return;
+      const cap = ascCount >= 1 ? 18 : 9;
+      const rating = getTotalRating(s);
+      for (let i = s.categoryId + 1; i <= cap; i++) {
+        if (i === NATIONAL_TEAM_CATEGORY) continue;
+        if (isAgeEligibleForCategory(i, s.age, ascCount, rating) && rating >= CATEGORIES[i].reqRating) {
+          promoteTo(s, i, { via: 'scout', suppressToast });
         }
       }
     },
-    [pushToast, addZoneCharge]
+    [promoteTo]
+  );
+
+  // その月の試合をすべて消化する（v0.7 年間カレンダー）。
+  // リーグ戦・カップ戦・W杯を src/data/seasonCalendar.js の日程どおりに回し、
+  // 勝点とカップの勝ち上がりを state に積む。
+  const playMonthFixtures = useCallback(
+    (s, { suppressToast = false, compactLog = false } = {}) => {
+      const ratingNow = getTotalRating(s);
+      const fixtures = fixturesForMonth({
+        catId: s.categoryId,
+        month: s.month,
+        age: s.age,
+        rating: ratingNow,
+        lastSeason: s.lastSeason,
+        cupTitles: s.cupTitlesThisSeason || []
+      });
+      if (fixtures.length === 0) return;
+
+      const catName = CATEGORIES[s.categoryId]?.name || '';
+      const sum = { w: 0, d: 0, l: 0, g: 0, a: 0, played: 0, benched: 0, days: [], notes: [] };
+      const roundName = (round, total) =>
+        round === total - 1 ? '決勝' : round === total - 2 ? '準決勝' : `${round + 1}回戦`;
+      const KO_NAMES = ['ラウンド16', '準々決勝', '準決勝', '決勝'];
+
+      for (const fx of fixtures) {
+        if (s.isRetired) break;
+        const cupDef = fx.kind === 'cup' ? cupById(fx.cupId) : null;
+        if (fx.kind === 'cup' && !canPlayCupRound(s.cupRun?.[fx.cupId], fx.round)) continue;
+        if (fx.kind === 'intl' && fx.stage === 'ko' && !canPlayWorldCupKo(s.cupRun?.world_cup, fx.round)) continue;
+
+        const label =
+          fx.kind === 'league'
+            ? `${catName} 第${fx.matchday}節`
+            : fx.kind === 'cup'
+              ? `${cupDef.name} ${roundName(fx.round, cupDef.months.length)}`
+              : fx.stage === 'group'
+                ? `W杯 グループ第${fx.round + 1}戦`
+                : `W杯 ${KO_NAMES[fx.round]}`;
+
+        if (fx.kind === 'intl' && fx.stage === 'group' && fx.round === 0) {
+          s.nationalCaps = (s.nationalCaps || 0) + 1;
+          if (markFirst(s, 'first_national')) {
+            const msg = `🇯🇵【初のA代表選出】招集リストの末尾に、自分の名前があった。特別な才能があったわけではない。ただ、誰よりも多くの失敗とやり直しを知っているだけだ。`;
+            s.storyFlavor = msg;
+            addLogMsg(s, msg, 'levelup');
+            if (!suppressToast) pushToast('🇯🇵 初のA代表選出', `${s.age}歳`, 'amber');
+          }
+        }
+
+        // 代表は呼ばれた時点で出る。クラブの試合はチーム内の序列で出番が決まる
+        const appear =
+          fx.kind === 'intl' || nextRandom(s) < appearanceChance(ratingNow, CATEGORIES[s.categoryId]?.reqRating);
+        let r;
+        if (appear) {
+          const out = simulateAutoMatch(s, { ...fx, label }, suppressToast);
+          r = { res: out.res, gf: out.myGoals, ga: out.oppGoals, myG: out.myG, myA: out.myA };
+          sum.played += 1;
+          sum.g += out.myG;
+          sum.a += out.myA;
+        } else {
+          const b = benchResult(nextRandom(s));
+          r = { ...b, myG: 0, myA: 0 };
+          sum.benched += 1;
+          s.lastMatchReport = {
+            result: b.res === 'W' ? 'WIN' : b.res === 'D' ? 'DRAW' : 'LOSS',
+            score: `${b.gf}-${b.ga}`,
+            isCup: fx.kind !== 'league',
+            isMom: false,
+            myG: 0,
+            myA: 0,
+            rewardG: 0,
+            note: `${label} ベンチ（出番なし）`
+          };
+        }
+        if (r.res === 'W') sum.w += 1;
+        else if (r.res === 'D') sum.d += 1;
+        else sum.l += 1;
+
+        if (fx.kind === 'league') {
+          s.season = recordLeague(s.season, s.categoryId, r.res, r.gf, r.ga);
+          sum.days.push(fx.matchday);
+        } else if (fx.kind === 'cup') {
+          const pk = r.res === 'D' ? nextRandom(s) < 0.5 : false;
+          const run = applyCupResult(s.cupRun?.[fx.cupId], cupDef.months.length, fx.round, r.res, pk);
+          s.cupRun = { ...(s.cupRun || {}), [fx.cupId]: run };
+          // 格上のプロを倒したとき（天皇杯でアマチュアがJクラブに勝つ等）
+          if (appear && r.res === 'W' && fx.oppCatId >= 9 && fx.oppCatId > s.categoryId && markFirst(s, 'first_giant_kill')) {
+            const msg = `⚔️【ジャイアントキリング】${cupDef.name}。カテゴリーの差は、数字の上では埋めようがないはずだった。それでも90分間、走り続け、噛み合った一瞬を逃さなかった。格上の選手たちが呆然と立ち尽くすピッチの中央で、${s.playerName}は静かに息を整えていた。`;
+            s.storyFlavor = msg;
+            addLogMsg(s, msg, 'levelup');
+            if (!suppressToast) pushToast('⚔️ 初のジャイアントキリング', cupDef.name, 'amber');
+          }
+          if (run.won) {
+            s.cupsWon = (s.cupsWon || 0) + 1;
+            s.cupTitlesThisSeason = [...(s.cupTitlesThisSeason || []), fx.cupId];
+            if (s.careerPath === 'underdog_hs') {
+              s.careerUnderdogCups = (s.careerUnderdogCups || 0) + 1;
+            }
+            const msg = `🏆【${cupDef.name} 優勝】決勝 ${r.gf}-${r.ga}${r.res === 'D' ? '（PK）' : ''}。${appear ? '' : 'ベンチから見届けた。'}`;
+            s.storyFlavor = msg;
+            addLogMsg(s, msg, 'levelup');
+            if (!suppressToast) pushToast(`🏆 ${cupDef.name} 優勝`, `通算${s.cupsWon}冠`, 'amber');
+            if (s.cupsWon >= 3 && !s.unlockedCharms.includes('charm_cup')) {
+              s.unlockedCharms = [...s.unlockedCharms, 'charm_cup'];
+              if (!suppressToast) pushToast('🏅 絆のお守り獲得', '「黄金キャプテンマーク」を獲得した', 'amber');
+            }
+            sum.notes.push(`${cupDef.name}優勝`);
+          } else if (run.out) {
+            sum.notes.push(`${cupDef.name} ${roundName(fx.round, cupDef.months.length)}敗退`);
+          } else {
+            sum.notes.push(`${cupDef.name} ${roundName(fx.round, cupDef.months.length)}突破`);
+          }
+        } else if (fx.stage === 'group') {
+          const run = applyWorldCupGroup(s.cupRun?.world_cup, r.res);
+          s.cupRun = { ...(s.cupRun || {}), world_cup: run };
+          if (run.groupPlayed >= WORLD_CUP.groupMatches) {
+            sum.notes.push(run.out ? `W杯 グループ敗退（勝点${run.groupPts}）` : `W杯 グループ突破（勝点${run.groupPts}）`);
+          }
+        } else {
+          const pk = r.res === 'D' ? nextRandom(s) < 0.5 : false;
+          const prevRun = s.cupRun?.world_cup;
+          const run = { ...prevRun, ...applyCupResult(prevRun, WORLD_CUP.koOppCats.length, fx.round, r.res, pk) };
+          s.cupRun = { ...(s.cupRun || {}), world_cup: run };
+          if (run.won) {
+            // 旧「インターナショナル・カップ」の永久トロフィー（戦力+5% / 結晶+8%）をW杯優勝に引き継ぐ
+            s.intlCupsWon = (s.intlCupsWon || 0) + 1;
+            const msg = `🌍🏆【W杯優勝】決勝 ${r.gf}-${r.ga}${r.res === 'D' ? '（PK）' : ''}。日本代表が世界の頂点に立った。`;
+            s.storyFlavor = msg;
+            addLogMsg(s, msg, 'levelup');
+            if (!suppressToast) {
+              pushToast(`🌍🏆 W杯優勝（通算${s.intlCupsWon}度目）`, '永久トロフィー：全戦力+5% / 獲得結晶+8%', 'amber');
+            }
+            sum.notes.push('W杯優勝');
+          } else if (run.out) {
+            sum.notes.push(`W杯 ${KO_NAMES[fx.round]}敗退`);
+          }
+        }
+
+        if (!compactLog) {
+          const mark = r.res === 'W' ? '○' : r.res === 'D' ? '△' : '●';
+          addLogMsg(
+            s,
+            `⚽ ${label} ${mark}${r.gf}-${r.ga}${appear ? `（${r.myG}G${r.myA}A）` : '（ベンチ）'}`,
+            'match'
+          );
+        }
+      }
+
+      // 高速進行中は月のまとめ1行にする（spec5 §2-1-2）
+      if (compactLog && sum.w + sum.d + sum.l > 0) {
+        const days = sum.days.length
+          ? `${catName} 第${sum.days[0]}${sum.days.length > 1 ? `〜${sum.days[sum.days.length - 1]}` : ''}節 `
+          : '';
+        const bench = sum.benched > 0 ? ` ベンチ${sum.benched}` : '';
+        const notes = sum.notes.length ? ` ＆ ${sum.notes.join('・')}` : '';
+        addLogMsg(s, `📅 ${days}${sum.w}勝${sum.d}分${sum.l}敗 / ${sum.g}G ${sum.a}A${bench}${notes}`, 'match');
+      }
+    },
+    [simulateAutoMatch, pushToast]
+  );
+
+  // シーズン終了（1月）。勝点で昇格・残留・降格を決める（spec5 §2-1-1）。
+  const closeSeason = useCallback(
+    (s, suppressToast = false) => {
+      const catId = s.categoryId;
+      const { verdict, projected } = judgeSeason(s.season, catId);
+      const finished = s.season && s.season.catId === catId ? s.season : emptySeason(catId);
+      s.lastSeason = { ...finished, projected };
+
+      const rating = getTotalRating(s);
+      const ascCount = s.ascensionCount || 0;
+      // 大人のリーグでは、要求総合力を大きく下回ったら勝点に関係なく契約が切れる（従来の降格条件）
+      const contractCut = catId >= 7 && rating < CATEGORIES[catId].reqRating * CONTRACT_KEEP_RATIO;
+
+      if (verdict === 'promote' && !contractCut) {
+        const target = categoryAbove(catId);
+        if (target !== catId && isAgeEligibleForCategory(target, s.age, ascCount, rating)) {
+          promoteTo(s, target, { via: 'points', points: projected, suppressToast });
+          // 飛び級。次の段の要求の1.5倍を超えていれば、もう1段上からも声がかかる
+          for (;;) {
+            const nx = categoryAbove(s.categoryId);
+            if (nx === s.categoryId) break;
+            if (!isAgeEligibleForCategory(nx, s.age, ascCount, rating)) break;
+            if (rating < CATEGORIES[nx].reqRating * 1.5) break;
+            promoteTo(s, nx, { via: 'scout', suppressToast });
+          }
+        }
+        s.contractCrisis = 0;
+      } else if (verdict === 'relegate' || contractCut) {
+        // 大人のリーグ（社会人以上）からは学生のカテゴリには落ちない
+        const target = Math.max(7, categoryBelow(catId), minCategoryForAge(s.age));
+        if (catId >= 7 && target < catId) {
+          relegateTo(s, target, { reason: contractCut ? 'contract' : 'points', points: projected, suppressToast });
+          s.contractCrisis = 0;
+        } else if (catId >= 7) {
+          // 最下層（社会人リーグ）で勝点が足りない。2年続いたら、もう契約は来ない
+          s.contractCrisis = (s.contractCrisis || 0) + 1;
+          const msg = `📉【契約危機】勝点${projected}。${CATEGORIES[catId].name}でも居場所が細くなってきた。`;
+          addLogMsg(s, msg, 'story');
+          if (s.contractCrisis >= 2 && s.age >= 24) s.contractExpired = true;
+        }
+      } else {
+        s.contractCrisis = 0;
+      }
+
+      s.season = emptySeason(s.categoryId);
+      s.cupRun = {};
+      s.cupTitlesThisSeason = [];
+    },
+    [promoteTo, relegateTo]
   );
 
   // --- ランダム人生遭遇イベント（未来予知競馬的中イベント含む） ---
@@ -5557,7 +5824,7 @@ export default function App() {
 
   // --- 1ヶ月（1ティック）進行処理 ---
   const advanceOneMonth = useCallback(
-    (newState, { suppressModals = false, suppressToast = false } = {}) => {
+    (newState, { suppressModals = false, suppressToast = false, compactLog = false } = {}) => {
       if (newState.isRetired) return null;
 
       newState.month += 1;
@@ -5643,19 +5910,6 @@ export default function App() {
         }
       }
 
-      // 学校の年齢上限を超えていたら、社会人の舞台へ押し出す。
-      // 大学に23歳で居続けることはない（本人指摘 2026-12-03）。
-      if (birthdayTriggered) {
-        const schoolLimit = CATEGORY_MAX_AGE[newState.categoryId];
-        if (schoolLimit !== undefined && newState.age > schoolLimit) {
-          newState.categoryId = 7;
-          newState.clubName = CATEGORIES[7].clubDefault;
-          const outMsg = `🎓【卒業】${newState.age}歳。学生の舞台を離れ、${CATEGORIES[7].name}へ。`;
-          newState.storyFlavor = outMsg;
-          addLogMsg(newState, outMsg, 'story');
-        }
-      }
-
       // その年の成績を1行積む。
       // 累計から前年の値を引いて差分を出す（毎月持ち回るより壊れにくい）。
       if (birthdayTriggered) {
@@ -5677,7 +5931,13 @@ export default function App() {
           goals: (newState.goals || 0) - prevMark.goals,
           assists: (newState.assists || 0) - prevMark.assists,
           cleanSheets: (newState.cleanSheets || 0) - prevMark.cleanSheets,
-          rating: Number(getTotalRating(newState).toFixed(1))
+          rating: Number(getTotalRating(newState).toFixed(1)),
+          // v0.7: チームのリーグ戦成績（ベンチの試合も含む）
+          points: newState.season?.catId === newState.categoryId ? newState.season.points : null,
+          record:
+            newState.season?.catId === newState.categoryId
+              ? `${newState.season.w}勝${newState.season.d}分${newState.season.l}敗`
+              : null
         };
         if (row.matches > 0 || row.age >= 15) {
           newState.seasonLog = [...(newState.seasonLog || []), row];
@@ -5689,7 +5949,24 @@ export default function App() {
           assists: newState.assists || 0,
           cleanSheets: newState.cleanSheets || 0
         };
+
+        // シーズン終了。勝点で昇格・残留・降格（src/data/seasonCalendar.js）
+        closeSeason(newState, suppressToast);
       }
+
+      // 学校の年齢上限を超えていたら、社会人の舞台へ押し出す。
+      // 大学に23歳で居続けることはない（本人指摘 2026-12-03）。
+      if (birthdayTriggered) {
+        const schoolLimit = CATEGORY_MAX_AGE[newState.categoryId];
+        if (schoolLimit !== undefined && newState.age > schoolLimit) {
+          newState.categoryId = 7;
+          newState.clubName = CATEGORIES[7].clubDefault;
+          const outMsg = `🎓【卒業】${newState.age}歳。学生の舞台を離れ、${CATEGORIES[7].name}へ。`;
+          newState.storyFlavor = outMsg;
+          addLogMsg(newState, outMsg, 'story');
+        }
+      }
+
 
       // 誕生月ごとに年齢上限リミッター再計算
       if (birthdayTriggered) {
@@ -6825,14 +7102,11 @@ export default function App() {
         }
       }
 
-      // 公式戦判定
-      const isBtBanned = newState.activeChallenge === 'ch_no_memory' || newState.activeChallenge === 'ch_ascetic_god';
-      const matchInterval = !isBtBanned && newState.breakthroughs?.dense_schedule ? 1 : 2;
-      if (newState.matchCounter >= matchInterval) {
-        newState.matchCounter = 0;
-        const isCup = newState.month === 6 || newState.month === 12;
-        simulateAutoMatch(newState, isCup, suppressToast);
-      }
+      // 公式戦。v0.7 から年間カレンダーどおり月に数試合（src/data/seasonCalendar.js）。
+      // v0.6 までは2ヶ月に1試合で、6月と12月がカップ戦だった。
+      playMonthFixtures(newState, { suppressToast, compactLog });
+      // 学生年代の総合力によるスカウト（上位転生後はどこからでも）
+      tryScoutPromotion(newState, suppressToast);
 
       // 限界年齢到達 または 衰えによる戦力限界による現役引退
       const postDecayRating = getTotalRating(newState);
@@ -6861,7 +7135,9 @@ export default function App() {
         newState.age >= 24 &&
         ((newState.categoryId <= ageFloorCat &&
           postDecayRating < Math.max(CONTRACT_FLOOR_RATING, floorReq * CONTRACT_KEEP_RATIO)) ||
-          (newState.age >= 33 && declineRatio < 0.4));
+          (newState.age >= 33 && declineRatio < 0.4) ||
+          // 社会人リーグで2シーズン続けて勝点が降格ライン未満（closeSeason）
+          Boolean(newState.contractExpired));
       // 肉体の限界。
       //
       // 「ピークの4割」だけだと、弱いキャリアほど引退しない。
@@ -6881,6 +7157,8 @@ export default function App() {
         const finalCatName = CATEGORIES[newState.categoryId].name;
         const retireReason = selfEnded
           ? '任意タイムリープを選び'
+          : noContract && newState.contractExpired
+          ? '社会人リーグでも2シーズン続けて勝点が届かず、契約の話が来なくなり'
           : noContract
           ? `どのクラブからも契約の話が来なくなり（ピーク総合${formatNum(newState.peakRatingReached, 1)}→${formatNum(postDecayRating, 1)}）`
           : `肉体の限界（${newState.age}歳）を迎え`;
@@ -6933,7 +7211,15 @@ export default function App() {
       checkGenomeAwakening(newState);
       return null;
     },
-    [executeDrillInternal, simulateAutoMatch, checkGenomeAwakening, triggerRandomLifeEvent, pushToast]
+    [
+      executeDrillInternal,
+      playMonthFixtures,
+      tryScoutPromotion,
+      closeSeason,
+      checkGenomeAwakening,
+      triggerRandomLifeEvent,
+      pushToast
+    ]
   );
 
   // --- メインゲームループ（2x / 4x / 8x対応） ---
@@ -6974,7 +7260,11 @@ export default function App() {
         for (let i = 0; i < steps; i++) {
           if (next.isRetired || next.pendingUnlocks || next.pendingEnding) break;
           // 100倍速で1ティックに10回ぶんのトーストが飛ぶと画面が埋まる
-          const requested = advanceOneMonth(next, { suppressToast: isTurbo && i > 0 });
+          const requested = advanceOneMonth(next, {
+            suppressToast: isTurbo && i > 0,
+            // 8倍速以上は試合ごとのログを月のまとめ1行にする（spec5 §2-1-2）
+            compactLog: isTurbo || gameSpeed >= 8
+          });
           if (requested) {
             next.pendingModal = requested;
             break;
@@ -8585,7 +8875,12 @@ export default function App() {
   // --- 画面描画用メモ化計算 ---
   const rating = getTotalRating(gameState);
   const currentCat = CATEGORIES[gameState.categoryId] || CATEGORIES[0];
-  const nextCat = CATEGORIES[gameState.categoryId + 1] || null;
+  // 次の段。旧W杯の段（14）は飛ばす（v0.7）
+  const nextCatId = categoryAbove(gameState.categoryId);
+  const nextCat = nextCatId !== gameState.categoryId ? CATEGORIES[nextCatId] : null;
+  // 大人のリーグ（社会人以上）はシーズンの勝点で上がる
+  const promoteLine = gameState.categoryId >= 7 ? leagueOf(gameState.categoryId).promote : null;
+  const seasonPtsNow = gameState.season?.catId === gameState.categoryId ? gameState.season.points : 0;
   const legacyGain = calculateLegacyGain(gameState);
   const stage = getCareerStageInfo(gameState.age, gameState.maxRetireAge);
   const currentHeight = getDynamicHeight(gameState.age, gameState.targetHeight);
@@ -9167,7 +9462,7 @@ ${activeChObj.rewardText}`}
         <span className="text-slate-300">{gameState.clubName || currentCat.clubDefault}</span>
         {nextCat && (
           <span className="text-slate-500">
-            次:{nextCat.name} 総合{formatNum(nextCat.reqRating)}
+            次:{nextCat.name} {promoteLine != null ? `勝点${promoteLine}` : `総合${formatNum(nextCat.reqRating)}`}
           </span>
         )}
         <span className="text-slate-600">/</span>
@@ -9597,7 +9892,8 @@ ${activeChObj.rewardText}`}
                         </span>
                         {nextCat ? (
                           <span className="text-slate-300 shrink-0">
-                            次: <strong className="text-sky-300">{nextCat.name}</strong> (総合{formatNum(nextCat.reqRating)})
+                            次: <strong className="text-sky-300">{nextCat.name}</strong>{' '}
+                            {promoteLine != null ? `(今季の勝点${promoteLine}以上)` : `(総合${formatNum(nextCat.reqRating)})`}
                           </span>
                         ) : (
                           <span className="text-emerald-400 shrink-0">最高峰到達</span>
@@ -9607,7 +9903,12 @@ ${activeChObj.rewardText}`}
                         <div className="w-full h-1 bg-slate-900 overflow-hidden">
                           <div
                             className="h-full bg-amber-400"
-                            style={{ width: `${Math.min(100, (rating / nextCat.reqRating) * 100)}%` }}
+                            style={{
+                              width: `${Math.min(
+                                100,
+                                promoteLine != null ? (seasonPtsNow / promoteLine) * 100 : (rating / nextCat.reqRating) * 100
+                              )}%`
+                            }}
                           />
                         </div>
                       )}
@@ -9757,9 +10058,35 @@ ${activeChObj.rewardText}`}
                     </div>
                   ) : (
                     <div className="bg-slate-950 border border-slate-800 p-1.5 text-[9px] text-slate-400">
-                      公式戦は自動開催（6月・12月は宿敵と激突するカップ戦決勝！18歳以上の4年周期12月は世界W杯開催）。
+                      公式戦は大会日程どおりに自動で行われる。リーグ戦は2月〜12月、シーズンの勝点で翌年の居場所が決まる。
                     </div>
                   )}
+
+                  {(() => {
+                    const lg = leagueOf(gameState.categoryId);
+                    const ss =
+                      gameState.season?.catId === gameState.categoryId ? gameState.season : null;
+                    return (
+                      <div className="bg-slate-950 border border-slate-800 p-1.5 text-[9px] text-slate-300 tabular-nums">
+                        <span className="font-bold text-slate-100">今季のリーグ戦</span>{' '}
+                        {ss ? `${ss.played}/${lg.matches}試合 ${ss.w}勝${ss.d}分${ss.l}敗 勝点${ss.points}` : `全${lg.matches}試合（2月開幕）`}
+                        {(lg.promote != null || lg.relegate != null) && (
+                          <span className="text-slate-400">
+                            {' '}
+                            ／ {lg.promote != null ? `昇格${lg.promote}` : ''}
+                            {lg.promote != null && lg.relegate != null ? '・' : ''}
+                            {lg.relegate != null ? `降格${lg.relegate}未満` : ''}
+                          </span>
+                        )}
+                        {gameState.lastSeason && (
+                          <span className="text-slate-500">
+                            {' '}
+                            ／ 昨季 勝点{gameState.lastSeason.points}
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })()}
 
                   {gameState.lastHighlightLines && (
                     <div className="bg-slate-950 border border-amber-800/70 p-1.5 space-y-0.5 text-[8.5px]">

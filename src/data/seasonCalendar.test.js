@@ -1,0 +1,166 @@
+import { describe, expect, it } from 'vitest';
+import {
+  appearanceChance,
+  applyCupResult,
+  applyWorldCupGroup,
+  canPlayCupRound,
+  canPlayWorldCupKo,
+  categoryAbove,
+  categoryBelow,
+  emptySeason,
+  fixturesForMonth,
+  isWorldCupYear,
+  judgeSeason,
+  LEAGUE_MONTHS,
+  LEAGUES,
+  leagueMatchesInMonth,
+  LOSS_REWARD_RATIO,
+  recordLeague
+} from './seasonCalendar.js';
+
+const seasonOf = (catId, w, d, l) => {
+  let s = emptySeason(catId);
+  for (let i = 0; i < w; i++) s = recordLeague(s, catId, 'W');
+  for (let i = 0; i < d; i++) s = recordLeague(s, catId, 'D');
+  for (let i = 0; i < l; i++) s = recordLeague(s, catId, 'L');
+  return s;
+};
+
+describe('年間カレンダー（v0.7 spec5 §2）', () => {
+  it('どのカテゴリも、月ごとの試合数を足すと年間リーグ戦の数になる', () => {
+    for (const [catId, lg] of Object.entries(LEAGUES)) {
+      const sum = LEAGUE_MONTHS.reduce((a, m) => a + leagueMatchesInMonth(Number(catId), m), 0);
+      expect(sum).toBe(lg.matches);
+    }
+  });
+
+  it('J1は38試合で、リーグ戦だけで月3〜4試合', () => {
+    const perMonth = LEAGUE_MONTHS.map((m) => leagueMatchesInMonth(11, m));
+    expect(Math.min(...perMonth)).toBe(3);
+    expect(Math.max(...perMonth)).toBe(4);
+    expect(leagueMatchesInMonth(11, 1)).toBe(0);
+  });
+
+  it('カップ戦を全部勝ち進んでも月6試合まで（W杯の年を除く）', () => {
+    for (const catId of [7, 8, 9, 10, 11, 12, 13, 15, 16, 17, 18]) {
+      for (let month = 1; month <= 12; month++) {
+        const f = fixturesForMonth({ catId, month, age: 25, rating: 0, cupTitles: ['asia_cc', 'euro_cc'], lastSeason: { catId, points: 999 } });
+        expect(f.length, `cat${catId} ${month}月`).toBeLessThanOrEqual(6);
+      }
+    }
+  });
+
+  it('昇格・降格で旧W杯の段（14）には入らない', () => {
+    expect(categoryAbove(13)).toBe(15);
+    expect(categoryBelow(15)).toBe(13);
+    expect(categoryBelow(14)).toBe(13);
+    expect(categoryAbove(18)).toBe(18);
+  });
+});
+
+describe('勝点による昇降格', () => {
+  it('J2で76点以上なら昇格、34点未満なら降格、その間は残留', () => {
+    expect(judgeSeason(seasonOf(10, 25, 1, 12), 10).verdict).toBe('promote'); // 76
+    expect(judgeSeason(seasonOf(10, 25, 0, 13), 10).verdict).toBe('stay'); // 75
+    expect(judgeSeason(seasonOf(10, 11, 0, 27), 10).verdict).toBe('relegate'); // 33
+    expect(judgeSeason(seasonOf(10, 11, 1, 26), 10).verdict).toBe('stay'); // 34
+  });
+
+  it('勝率9%ではJFLに残れない（本人の3周目セーブの再現）', () => {
+    // 30試合で3勝 = 勝点9前後
+    expect(judgeSeason(seasonOf(8, 3, 2, 25), 8).verdict).toBe('relegate');
+  });
+
+  it('学生年代は勝点で動かない', () => {
+    expect(judgeSeason(seasonOf(4, 18, 0, 0), 4).verdict).toBe('none');
+  });
+
+  it('途中加入は消化ペースで換算する。6試合未満なら判定しない', () => {
+    expect(judgeSeason(seasonOf(9, 5, 0, 0), 9).verdict).toBe('none');
+    // 19試合で勝点39 → 38試合換算で78 → 昇格
+    expect(judgeSeason(seasonOf(9, 13, 0, 6), 9).verdict).toBe('promote');
+  });
+
+  it('シーズン途中でカテゴリが変わったら数え直す', () => {
+    const s = recordLeague(seasonOf(8, 10, 0, 0), 9, 'L');
+    expect(s.catId).toBe(9);
+    expect(s.played).toBe(1);
+    expect(s.points).toBe(0);
+  });
+
+  it('負けの賞金は0', () => {
+    expect(LOSS_REWARD_RATIO).toBe(0);
+  });
+});
+
+describe('カップ戦', () => {
+  it('勝てば次の回戦へ、最後まで勝てば優勝', () => {
+    let run;
+    for (let r = 0; r < 3; r++) {
+      expect(canPlayCupRound(run, r)).toBe(true);
+      run = applyCupResult(run, 3, r, 'W');
+    }
+    expect(run.won).toBe(true);
+    expect(canPlayCupRound(run, 3)).toBe(false);
+  });
+
+  it('負けたらそこで終わり。引き分けはPK次第', () => {
+    expect(applyCupResult(undefined, 5, 0, 'L').out).toBe(true);
+    expect(applyCupResult(undefined, 5, 0, 'D', false).out).toBe(true);
+    expect(applyCupResult(undefined, 5, 0, 'D', true).round).toBe(1);
+  });
+
+  it('途中加入で前の回戦を飛ばしていたら出られない', () => {
+    expect(canPlayCupRound(undefined, 2)).toBe(false);
+  });
+
+  it('天皇杯は勝ち上がるほど上のカテゴリと当たる', () => {
+    const june = fixturesForMonth({ catId: 7, month: 6, age: 24, rating: 0 }).filter((f) => f.cupId === 'emperors_cup');
+    const dec = fixturesForMonth({ catId: 7, month: 12, age: 24, rating: 0 }).filter((f) => f.cupId === 'emperors_cup');
+    expect(dec[0].oppCatId).toBeGreaterThan(june[0].oppCatId);
+  });
+
+  it('アジア王者杯は前年の成績が無いと出られない', () => {
+    const no = fixturesForMonth({ catId: 11, month: 3, age: 25, rating: 0 });
+    const yes = fixturesForMonth({ catId: 11, month: 3, age: 25, rating: 0, lastSeason: { catId: 11, points: 70 } });
+    expect(no.some((f) => f.cupId === 'asia_cc')).toBe(false);
+    expect(yes.some((f) => f.cupId === 'asia_cc')).toBe(true);
+  });
+});
+
+describe('W杯', () => {
+  it('18, 22, 26… 歳の年に開催', () => {
+    expect([18, 22, 26, 30, 34, 38].every(isWorldCupYear)).toBe(true);
+    expect([17, 19, 20, 21, 24].some(isWorldCupYear)).toBe(false);
+  });
+
+  it('プロで代表級の総合力が無いと呼ばれない', () => {
+    const weak = fixturesForMonth({ catId: 11, month: 6, age: 22, rating: 300 });
+    const amateur = fixturesForMonth({ catId: 8, month: 6, age: 22, rating: 5000 });
+    const ok = fixturesForMonth({ catId: 9, month: 6, age: 22, rating: 700 });
+    expect(weak.some((f) => f.kind === 'intl')).toBe(false);
+    expect(amateur.some((f) => f.kind === 'intl')).toBe(false);
+    expect(ok.filter((f) => f.kind === 'intl')).toHaveLength(3);
+  });
+
+  it('グループで勝点4に届かなければ決勝トーナメントに出られない', () => {
+    let run = applyWorldCupGroup(undefined, 'W');
+    run = applyWorldCupGroup(run, 'L');
+    run = applyWorldCupGroup(run, 'L');
+    expect(run.out).toBe(true);
+    expect(canPlayWorldCupKo(run, 0)).toBe(false);
+
+    let ok = applyWorldCupGroup(undefined, 'W');
+    ok = applyWorldCupGroup(ok, 'D');
+    ok = applyWorldCupGroup(ok, 'L');
+    expect(canPlayWorldCupKo(ok, 0)).toBe(true);
+  });
+});
+
+describe('ベンチ', () => {
+  it('チームの平均を下回ると出番が減る', () => {
+    expect(appearanceChance(100, 100)).toBe(1);
+    expect(appearanceChance(80, 100)).toBe(0.5);
+    expect(appearanceChance(50, 100)).toBe(0.15);
+  });
+});

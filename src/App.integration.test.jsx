@@ -313,3 +313,65 @@ describe('オフライン進行（放置ゲームの基本機能）', () => {
     expect(after.month).toBe(4);
   });
 });
+
+describe('年間カレンダーと勝点による昇降格（v0.7）', () => {
+  const loadWith = async (patch) => {
+    await startNewCareer();
+    const base = readSave();
+    cleanup();
+    localStorage.setItem(SAVE_KEY, JSON.stringify({ ...base, ...patch, lastPlayedAt: Date.now() }));
+    await act(async () => {
+      render(<App />);
+    });
+    await closeTutorialIfOpen();
+    await closeUnlockModalIfOpen();
+    await resumeIfPaused();
+  };
+  const strong = { tec: 40, phy: 40, iq: 40, sht: 40 };
+
+  it('リーグ戦は月に複数試合あり、勝点がシーズンに積まれる', async () => {
+    await loadWith({ age: 25, month: 2, categoryId: 9, clubName: 'J3', stats: strong });
+    await advanceMonths(2);
+    const s = readSave();
+    expect(s.season.catId).toBe(9);
+    // 3月（3試合）と4月（4試合）。2月から始めて2ヶ月進めると3月・4月を消化する
+    expect(s.season.played).toBe(7);
+    expect(s.season.points).toBe(s.season.w * 3 + s.season.d);
+  });
+
+  it('JFLで勝点が降格ライン（25）未満なら、年が明けると社会人リーグへ落ちる', async () => {
+    await loadWith({
+      age: 25,
+      month: 12,
+      categoryId: 8,
+      clubName: 'JFL',
+      stats: strong,
+      season: { catId: 8, played: 30, w: 3, d: 2, l: 25, points: 11, gf: 10, ga: 50 }
+    });
+    await advanceMonths(1);
+    const s = readSave();
+    expect(s.categoryId).toBe(7);
+    expect(s.lastSeason.points).toBe(11);
+    expect(s.season.played).toBe(0);
+  });
+
+  it('社会人リーグで勝点が昇格ライン（38）以上なら、JFLへ上がる', async () => {
+    await loadWith({
+      age: 25,
+      month: 12,
+      categoryId: 7,
+      clubName: '社会人',
+      stats: strong,
+      season: { catId: 7, played: 18, w: 13, d: 1, l: 4, points: 40, gf: 30, ga: 10 }
+    });
+    await advanceMonths(1);
+    expect(readSave().categoryId).toBe(8);
+  });
+
+  it('勝点が足りていても、上位転生前は総合力だけでは大人のリーグを駆け上がらない', async () => {
+    // 総合力は J1 の要求（500）を大きく超えているが、社会人リーグからは1段ずつ
+    await loadWith({ age: 25, month: 3, categoryId: 7, clubName: '社会人', stats: { tec: 200, phy: 200, iq: 200, sht: 200 } });
+    await advanceMonths(3);
+    expect(readSave().categoryId).toBe(7);
+  });
+});
