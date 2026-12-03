@@ -79,7 +79,7 @@ const LEGACY_SAVE_KEYS = [
   'football_chronicle_v14_save',
   'football_chronicle_v13_save'
 ];
-const CURRENT_TUTORIAL_VERSION = 13;
+const CURRENT_TUTORIAL_VERSION = 14;
 
 // 周回ごとに能力上限の土台が何倍になるか。
 //
@@ -9426,9 +9426,9 @@ ${activeChObj.rewardText}`}
           <button
             onClick={() => setTutorialModalOpen(true)}
             className="px-1.5 py-0.5 text-[9.5px] font-mono bg-indigo-950 border border-indigo-600 text-indigo-200 hover:text-white cursor-pointer"
-            title="v0.6 ガイドを表示"
+            title="v0.7 ガイドを表示"
           >
-            v0.6
+            v0.7
           </button>
           <button
             onClick={() => {
@@ -11946,7 +11946,7 @@ ${activeChObj.rewardText}`}
           <div className="bg-slate-900 border border-amber-400 max-w-md w-full p-3.5 space-y-2.5 text-xs">
             <div className="flex items-center justify-between border-b border-slate-800 pb-1.5">
               <span className="font-bold text-sm text-amber-300">
-                ⚽ Football Chronicle v0.6 — 画面を整理しました
+                ⚽ Football Chronicle v0.7 — シーズンと勝点
               </span>
               <span className="text-[9px] font-mono px-1.5 py-0.5 bg-cyan-950 border border-cyan-500 text-cyan-200">
                 GUIDE
@@ -11955,41 +11955,34 @@ ${activeChObj.rewardText}`}
 
             <div className="space-y-2 text-[10.5px] text-slate-200 leading-relaxed">
               <div className="bg-slate-950 border border-slate-800 p-2 space-y-1">
-                <div className="font-bold text-sky-300">① 数字は上のバーの2段目にだけ出す</div>
+                <div className="font-bold text-sky-300">① 試合は大会日程どおり</div>
                 <p>
-                  年齢・所属・ポジション・総合力・戦績・資金・確信・ファン・結晶は、上のバーの2段目にまとめました。
-                  左側に同じ数字が二重に出ることはなくなりました。
+                  リーグ戦は2月から12月まで、カテゴリに応じて年12〜38試合。月に3〜6試合あります。
+                  天皇杯などのカップ戦は勝ち上がった分だけ続きます。18・22・26…歳の年はW杯があり、
+                  プロで代表級の力があれば日本代表として出場します。
                 </p>
               </div>
 
               <div className="bg-slate-950 border border-slate-800 p-2 space-y-1">
-                <div className="font-bold text-emerald-300">② 左は体と能力と実況</div>
+                <div className="font-bold text-emerald-300">② 居場所は勝点で決まる</div>
                 <p>
-                  能力バーの白い縦線が「才能の器」です。器を超えた部分はオレンジで表示し、
-                  その能力がいまどれだけ伸びにくくなっているか（1/◯）を出します。
-                  特化ボーナスの発動状況と、実況・年代記も左側に常に出ています。
+                  社会人リーグから上は、1月にその年の勝点で昇格・残留・降格が決まります。
+                  負けた試合の賞金はありません。チームの平均に届かないうちはベンチで、出番が減ります。
+                  社会人リーグで2年続けて降格ラインを割ると、契約の話が来なくなります。
                 </p>
               </div>
 
               <div className="bg-slate-950 border border-slate-800 p-2 space-y-1">
-                <div className="font-bold text-amber-300">③ ⚙ 方針・自動化</div>
+                <div className="font-bold text-amber-300">③ 1周ごとに、できることが1つずつ増える</div>
                 <p>
-                  自動タイムリープ、交流の自動消化、道具の自動購入、進路・恋人・欧州の事前指定を、
-                  上のバーの［⚙ 方針・自動化］に集めました。
-                </p>
-              </div>
-
-              <div className="bg-slate-950 border border-slate-800 p-2 space-y-1">
-                <div className="font-bold text-rose-300">④ タブは目的別の6つ</div>
-                <p>
-                  試合・戦術／育成・装備（道具・ブレイクスルー）／人脈・経営（交流・師弟・蒼空FC・知識）／
-                  遺伝子／転生・試練／殿堂・統計。殿堂・統計には、試合の戦力と練習の成長が
-                  どの倍率から来ているかを並べた「倍率の内訳」を足しました。
+                  1周目は練習3つと試合だけ。練習AUTOと道具は2周目、確信は3周目、⚙方針・自動化は12周目から。
+                  増えたときは、その周の始めに知らせます。上位転生を経ていれば全部開いています。
+                  すでに買った道具や強化は、周回が足りなくてもそのまま使えます。
                 </p>
               </div>
 
               <p className="text-[9.5px] text-slate-400">
-                今回は画面の整理だけで、ゲームの計算は変えていません。
+                8倍速以上では、試合のログをその月のまとめ1行にしています。
               </p>
             </div>
 
