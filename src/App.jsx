@@ -4826,6 +4826,7 @@ export default function App() {
         s.tactics = Number((s.tactics + convictionGain).toFixed(1));
       }
 
+      const statsBeforeCrit = isCrit ? { ...s.stats } : null;
       if (drillId === 'tech_drill') {
         applyStatGrowth(s, 'tec', baseUnit * tecMult);
       } else if (drillId === 'phy_drill') {
@@ -4874,9 +4875,21 @@ export default function App() {
         }
       }
 
-      if (isCrit && !suppressToast) {
-        const flavor = drill.getAgeFlavor(s.age, newMLv);
-        pushToast(`⚡ 神懸かりの閃き！（成長7倍）`, `「${flavor.title}」で極意を掴み爆発成長！`, 'amber');
+      if (isCrit) {
+        // 1回で能力が数十〜数百跳ねるのに、トーストしか出ていなかった。
+        // 倍速ではトーストも抑止されるので、何が起きたか分からないまま
+        // 能力だけが跳んで見えていた（本人指摘 2026-12-04「一気にジャンプアップしたタイミングがありそうだった」）
+        const STAT_LABEL = { tec: '技術', phy: '身体', iq: '戦術', sht: '決定力' };
+        const grown = Object.keys(STAT_LABEL)
+          .map((k) => [k, (s.stats[k] || 0) - (statsBeforeCrit?.[k] || 0)])
+          .filter(([, d]) => d >= 0.05)
+          .map(([k, d]) => `${STAT_LABEL[k]} +${formatNum(d, 1)}`)
+          .join('・');
+        addLogMsg(s, `⚡【神懸かりの閃き】${drill.cat}練習で成長7倍${grown ? `（${grown}）` : ''}`, 'levelup');
+        if (!suppressToast) {
+          const flavor = drill.getAgeFlavor(s.age, newMLv);
+          pushToast(`⚡ 神懸かりの閃き！（成長7倍）`, `「${flavor.title}」で極意を掴み爆発成長！`, 'amber');
+        }
       }
 
       if (s.tacticalStyle && TACTICAL_STYLES[s.tacticalStyle]) {
