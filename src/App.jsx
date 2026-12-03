@@ -1266,6 +1266,14 @@ const POS_MILESTONE_EVENTS = [
 // 金と確信だけで Lv7（世界王者クラブ）まで買えてしまうのがおかしい。
 // 地元のクラブが世界に出ていくには、連れていく選手が世界に居る必要がある。
 const LOCAL_CLUB_REQ_CAT = { 2: 12, 3: 13, 4: 13, 5: 14, 6: 15, 7: 16 };
+// クラブLvを上げるのに必要な所属カテゴリの名前。
+// cat14（旧W杯日本代表）は所属カテゴリとして使わないので、Lv5 は実際には銀河系（cat15）到達で開く。
+// v0.7.0 まではボタンに「W杯日本代表・世界頂点到達で昇格可」と出ていて、到達できない条件に見えていた。
+const localClubReqCatName = (lv) => {
+  let id = LOCAL_CLUB_REQ_CAT[lv];
+  if (id === NATIONAL_TEAM_CATEGORY) id += 1;
+  return CATEGORIES[id]?.name || '';
+};
 
 const LOCAL_CLUB_MATES = [
   {
@@ -1276,7 +1284,7 @@ const LOCAL_CLUB_MATES = [
     basePt: 25,
     growth: 1.72,
     maxLv: 20,
-    short: '守備戦力 +3%/Lv（Lv3で鉄壁守護連携）'
+    short: '守備の戦力 +2.8%/Lv'
   },
   {
     id: 'mate_cb',
@@ -1286,7 +1294,7 @@ const LOCAL_CLUB_MATES = [
     basePt: 28,
     growth: 1.72,
     maxLv: 20,
-    short: '守備・中盤 +2.5%/Lv（Lv3で最終ライン統率）'
+    short: '守備の戦力 +2.5%/Lv'
   },
   {
     id: 'mate_cmf',
@@ -1296,7 +1304,7 @@ const LOCAL_CLUB_MATES = [
     basePt: 32,
     growth: 1.74,
     maxLv: 20,
-    short: '中盤戦力 +3%/Lv & 確信 +3%/Lv'
+    short: '中盤の戦力 +2.5%/Lv'
   },
   {
     id: 'mate_wg',
@@ -1306,7 +1314,7 @@ const LOCAL_CLUB_MATES = [
     basePt: 35,
     growth: 1.74,
     maxLv: 20,
-    short: '攻撃・中盤 +2.5%/Lv & アシスト率UP'
+    short: '中盤の戦力 +2%/Lv'
   },
   {
     id: 'mate_fw',
@@ -1316,7 +1324,7 @@ const LOCAL_CLUB_MATES = [
     basePt: 38,
     growth: 1.76,
     maxLv: 20,
-    short: '決定戦力 +3%/Lv（Lv3でツートップ共鳴）'
+    short: '決定力の戦力 +2.5%/Lv'
   }
 ];
 
@@ -1329,7 +1337,7 @@ const LOCAL_CLUB_FACILITIES = [
     basePt: 50,
     growth: 1.85,
     maxLv: 15,
-    short: '全練習成長 +3.5%/Lv & 蒼空FC強化'
+    short: '練習の伸び +3.5%/Lv'
   },
   {
     id: 'fac_cafeteria',
@@ -1338,7 +1346,7 @@ const LOCAL_CLUB_FACILITIES = [
     basePt: 55,
     growth: 1.85,
     maxLv: 15,
-    short: '体力・精神自然回復 +6%/Lv'
+    short: '体力・精神の回復 +6%/Lv'
   },
   {
     id: 'fac_scout',
@@ -1347,7 +1355,7 @@ const LOCAL_CLUB_FACILITIES = [
     basePt: 70,
     growth: 1.9,
     maxLv: 15,
-    short: 'ファン獲得 +8%/Lv & 年俸 +5%/Lv'
+    short: 'ファン獲得 +8%/Lv・年俸 +5%/Lv'
   },
   {
     id: 'fac_stadium',
@@ -1356,7 +1364,7 @@ const LOCAL_CLUB_FACILITIES = [
     basePt: 100,
     growth: 1.95,
     maxLv: 15,
-    short: '毎月クラブ収益 +4,500円/Lv & ファン増加'
+    short: '毎月 +4,500円/Lv・ファン +15人/Lv'
   }
 ];
 
@@ -10890,7 +10898,17 @@ ${activeChObj.rewardText}`}
                       <div className="bg-emerald-950/25 border border-emerald-700/80 p-1.5 space-y-1">
                         <div className="flex flex-wrap items-center justify-between gap-1">
                           <span className="font-bold text-[9.5px] text-emerald-300 flex items-center gap-1">
-                            <Shield size={11} /> 地元クラブ「{gameState.homeClubName || '蒼空FC'}」運営（同僚Lv3で連携共鳴）
+                            <Shield size={11} /> 地元クラブ「
+                            {renameTarget === 'home' ? renameEditor : gameState.homeClubName || '蒼空FC'}」の運営 Lv.
+                            {gameState.localClubLv || 1}
+                            {renameTarget !== 'home' && (
+                              <button
+                                onClick={() => startRename('home')}
+                                className="ml-1 px-1 border border-emerald-800 text-emerald-300/80 hover:text-emerald-200 text-[8px] font-normal cursor-pointer"
+                              >
+                                ✎ 名前
+                              </button>
+                            )}
                           </span>
                           {(() => {
                             const cLv = gameState.localClubLv || 1;
@@ -10921,7 +10939,7 @@ ${activeChObj.rewardText}`}
                                 {isMax
                                   ? '世界王者クラブMAX'
                                   : isCatLocked
-                                  ? `${CATEGORIES[LOCAL_CLUB_REQ_CAT[cLv + 1]].name}到達で昇格可`
+                                  ? `${localClubReqCatName(cLv + 1)}到達でLv.${cLv + 1}へ`
                                   : calc.count > 1
                                     ? `クラブ昇格 +${calc.count}Lv (${formatYen(calc.totalG)}/${formatNum(calc.totalPt)}Pt)`
                                     : `クラブ昇格 Lv.${cLv}→${cLv + 1} (${formatYen(singleG)}/${formatNum(singlePt)}Pt)`}
@@ -10929,6 +10947,33 @@ ${activeChObj.rewardText}`}
                             );
                           })()}
                         </div>
+
+                        {/* 何をする機能なのか。v0.7.0 までは説明が1行も無く、オーナーから「わかりづら過ぎる」（2026-12-04） */}
+                        <details className="text-[8.5px] text-slate-300 bg-slate-950/60 border border-emerald-900/70 px-1.5 py-1">
+                          <summary className="cursor-pointer text-emerald-300 font-bold">これは何？（タップで説明）</summary>
+                          <div className="space-y-1 mt-1 leading-relaxed">
+                            <p>
+                              生まれ育った町のクラブに、稼いだお金と確信を出資して育てる。あなたが所属しているクラブとは別。
+                              育てたクラブは試合であなたを後押しする（試合の戦力に掛かる）。
+                            </p>
+                            <p>
+                              <strong className="text-emerald-200">クラブのLv</strong>：Lv1上がるごとに試合の戦力 +4%。
+                              上げるには、あなた自身が上のカテゴリに居る必要がある
+                              （Lv2 欧州中堅／Lv3・4 欧州CC強豪／Lv5・6 {localClubReqCatName(6)}／Lv7 {localClubReqCatName(7)}）。
+                            </p>
+                            <p>
+                              <strong className="text-emerald-200">同僚5人</strong>：それぞれ担当の戦力を上げる。さらに同僚のLvの合計1につき試合の戦力 +0.8%。
+                              GKとCB、またはCFとWGがそろってLv3以上で戦力 ×1.07、5人全員Lv3以上で ×1.15。
+                            </p>
+                            <p>
+                              <strong className="text-emerald-200">施設4つ</strong>：練習・回復・ファンと年俸・毎月の収入に効く。
+                            </p>
+                            <p className="text-amber-200/90">
+                              タイムリープ・上位転生で、クラブLv・同僚・施設は全部最初に戻る（時間が5歳の春まで巻き戻るため）。
+                              名前だけは次の人生にも引き継ぐ。チャレンジ「孤高のワンマンチーム」「無一文の求道神」中は効果なし。
+                            </p>
+                          </div>
+                        </details>
 
                         <div className="grid grid-cols-2 sm:grid-cols-5 gap-1">
                           {LOCAL_CLUB_MATES.filter((m) => !hideCompleted || (gameState.clubMates?.[m.id] || 1) < m.maxLv).map((m) => {
@@ -11026,10 +11071,11 @@ ${activeChObj.rewardText}`}
                       </div>
                       ) : (
                         <div className="bg-slate-950 border border-dashed border-slate-700 p-2 text-[9.5px] text-slate-400">
-                          🔒 <strong className="text-slate-300">地元クラブ「蒼空FC」への出資</strong>は、
-                          海外のクラブで稼げるようになってから解放される（欧州中堅リーグ到達）。
+                          🔒 <strong className="text-slate-300">地元クラブ「{gameState.homeClubName || '蒼空FC'}」への出資</strong>は、
+                          あなたが欧州中堅リーグのクラブに所属すると始められる。
                           <div className="text-[8.5px] text-slate-500 mt-0.5">
-                            子どものうちから地元クラブに資金を出して育成することはできない。
+                            稼いだお金と確信で生まれ育った町のクラブを育て、育てたクラブが試合であなたを後押しする（試合の戦力が上がる）。
+                            クラブ・同僚・施設は人生ごとに最初からやり直し。
                           </div>
                         </div>
                       )}
