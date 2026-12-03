@@ -14,12 +14,10 @@
 // 年6試合（2ヶ月に1回）から、リーグ戦だけで年12〜38試合に増える。
 // 1試合あたりの獲得量をこの係数で割り引いてインフレを止める。
 //
-// 賞金は仕様では×0.30だったが、お金の柱を「年俸」に移したので（下）、
-// 試合で入るのは勝利給だけにして×0.12 まで下げた（本人指示 2026-12-04
-// 「金銭取得のインフレが起こるのはまあ仕方ないが、うまくコントロールを」）。
-export const MATCH_MONEY_SCALE = 0.12; // 勝利給
+// お金は v0.7.1 から「年俸が柱、勝利給は年俸の1%」（下の「クラブから入るお金」）。
+// ここの係数はお金には使わない。
 export const MATCH_GAIN_SCALE = 0.35; // 確信・ファン・ゲノムの出場数・ZONE
-// 勝ち・引き分け・負けの賞金比率。負けは0（spec5 §2-1-3）
+// 勝ち・引き分け・負けの勝利給の比率。負けは0（spec5 §2-1-3）
 export const DRAW_REWARD_RATIO = 0.3;
 export const LOSS_REWARD_RATIO = 0;
 
@@ -318,7 +316,17 @@ export function benchResult(rand) {
 //   年俸 = カテゴリの基準額 × (1 + 4 × 昨季の勝点率) × 序列
 //   勝点率 = 勝点 ÷ (3 × 試合数)。初年度・カテゴリが変わった年は 0.5 とみなす。
 //   序列: スタメン（要求の95%以上）1.0 / ベンチ 0.6 / 補欠 0.3
-// 試合で入るのは勝利給（上の MATCH_MONEY_SCALE）だけ。
+//
+// v0.7.1（本人指示 2026-12-04「お金のリアルさはある程度追及。年俸が数百万で勝利給が入りすぎるというのはあり得ない」）:
+//   v0.7.0 は勝利給が1シーズンで年俸の4〜6倍入っていた（14周目のセーブで実測。src/measure/lifecurve.measure.jsx）。
+//   勝利給にだけスポンサー等のお金の倍率・連勝・MOM・カップ2.1倍が掛かっていたのが原因。
+//   - 年俸 ×SALARY_SCALE ×お金の倍率（スポンサー・ゲノム・お守りなど）。倍率は年俸の側に掛ける
+//   - 勝利給 = 年俸 × 1%（カップ戦・国際試合は2%、引き分けはその3割）。連勝・MOMの上乗せは無し
+//   1シーズン（勝ち20〜25）の勝利給は年俸の2〜3割。Jリーグの選手の契約に近い比率。
+//   年俸＋勝利給の合計は、1周目（倍率1）で旧方式とほぼ同じ、倍率の高い周回で1割ほど増える。
+export const SALARY_SCALE = 2;
+export const WIN_BONUS_RATIO = 0.01;
+export const CUP_BONUS_MULT = 2;
 export const STUDENT_MAX_CAT = 6;
 // 1ヶ月あたり、カテゴリ基準額の25%（年3.0倍）。旧方式の学生の試合賞金は、勝率0%で年1.2倍・勝率50%で年3.85倍。
 // 4割（年4.8倍）だと1周目の負けている子どもの収入が4倍になるので、平均より少し下に置いた
@@ -333,20 +341,27 @@ export function salaryRole(rating, reqRating) {
   return 0.3;
 }
 
-export function annualSalary({ catId, baseReward, rating, reqRating, lastSeason }) {
+export function annualSalary({ catId, baseReward, rating, reqRating, lastSeason, moneyMult = 1 }) {
   let perf = 0.5;
   if (lastSeason && lastSeason.catId === catId && lastSeason.played >= 6) {
     perf = Math.max(0, Math.min(1, lastSeason.points / (3 * lastSeason.played)));
   }
-  return Math.round((baseReward || 0) * (1 + 4 * perf) * salaryRole(rating, reqRating));
+  return Math.round((baseReward || 0) * (1 + 4 * perf) * salaryRole(rating, reqRating) * SALARY_SCALE * moneyMult);
+}
+
+// 1試合の勝利給。学生（お小遣い・仕送り）は0
+export function matchBonus(contract, { result, isCup }) {
+  if (!contract || contract.kind !== '年俸') return 0;
+  const byResult = result === 'W' ? 1 : result === 'D' ? DRAW_REWARD_RATIO : 0;
+  return Math.round(contract.annual * WIN_BONUS_RATIO * byResult * (isCup ? CUP_BONUS_MULT : 1));
 }
 
 // その月にクラブから入るお金の契約。age（＝シーズン）とカテゴリが変わったら決め直す
-export function clubContract({ catId, age, baseReward, rating, reqRating, lastSeason }) {
+export function clubContract({ catId, age, baseReward, rating, reqRating, lastSeason, moneyMult = 1 }) {
   if (isStudentCategory(catId)) {
     const monthly = monthlyAllowance(baseReward);
     return { catId, age, kind: catId === STUDENT_MAX_CAT ? '仕送り' : 'お小遣い', monthly, annual: monthly * 12 };
   }
-  const annual = annualSalary({ catId, baseReward, rating, reqRating, lastSeason });
-  return { catId, age, kind: '年俸', monthly: Math.round(annual / 12), annual };
+  const annual = annualSalary({ catId, baseReward, rating, reqRating, lastSeason, moneyMult });
+  return { catId, age, kind: '年俸', monthly: Math.round(annual / 12), annual, moneyMult };
 }

@@ -16,8 +16,9 @@ import {
   LEAGUE_MONTHS,
   LEAGUES,
   leagueMatchesInMonth,
-  LOSS_REWARD_RATIO,
-  recordLeague
+  matchBonus,
+  recordLeague,
+  SALARY_SCALE
 } from './seasonCalendar.js';
 
 const seasonOf = (catId, w, d, l) => {
@@ -90,8 +91,9 @@ describe('勝点による昇降格', () => {
     expect(s.points).toBe(0);
   });
 
-  it('負けの賞金は0', () => {
-    expect(LOSS_REWARD_RATIO).toBe(0);
+  it('負けの勝利給は0', () => {
+    const c = clubContract({ catId: 9, age: 25, baseReward: 85000, rating: 200, reqRating: 195 });
+    expect(matchBonus(c, { result: 'L', isCup: false })).toBe(0);
   });
 });
 
@@ -180,15 +182,32 @@ describe('クラブから入るお金（本人指示 2026-12-04）', () => {
     const loser = annualSalary({ ...base, lastSeason: { catId: 9, played: 38, points: 3 } });
     const winner = annualSalary({ ...base, lastSeason: { catId: 9, played: 38, points: 100 } });
     const fresh = annualSalary({ ...base, lastSeason: { catId: 8, played: 30, points: 80 } });
-    expect(loser).toBeLessThan(85000 * 1.2);
-    expect(winner).toBeGreaterThan(85000 * 4.4);
+    expect(loser).toBeLessThan(85000 * 1.2 * SALARY_SCALE);
+    expect(winner).toBeGreaterThan(85000 * 4.4 * SALARY_SCALE);
     // 上がったばかりの年は勝点率0.5扱い
-    expect(fresh).toBe(85000 * 3);
+    expect(fresh).toBe(85000 * 3 * SALARY_SCALE);
   });
 
   it('ベンチ・補欠は年俸が下がる', () => {
     const base = { catId: 9, baseReward: 85000, lastSeason: null };
-    expect(annualSalary({ ...base, rating: 150, reqRating: 195 })).toBe(Math.round(85000 * 3 * 0.6));
-    expect(annualSalary({ ...base, rating: 100, reqRating: 195 })).toBe(Math.round(85000 * 3 * 0.3));
+    expect(annualSalary({ ...base, rating: 150, reqRating: 195 })).toBe(Math.round(85000 * 3 * 0.6 * SALARY_SCALE));
+    expect(annualSalary({ ...base, rating: 100, reqRating: 195 })).toBe(Math.round(85000 * 3 * 0.3 * SALARY_SCALE));
+  });
+
+  it('スポンサーなどのお金の倍率は年俸に掛かる', () => {
+    const base = { catId: 9, baseReward: 85000, rating: 200, reqRating: 195, lastSeason: null };
+    expect(annualSalary({ ...base, moneyMult: 1.5 })).toBe(Math.round(annualSalary(base) * 1.5));
+  });
+
+  // 本人指示 2026-12-04「年俸が数百万で勝利給が入りすぎるというのはあり得ない」
+  it('勝利給は年俸の1%。カップ戦は2%、引き分けはその3割。学生は0', () => {
+    const c = clubContract({ catId: 9, age: 25, baseReward: 85000, rating: 200, reqRating: 195 });
+    expect(matchBonus(c, { result: 'W', isCup: false })).toBe(Math.round(c.annual * 0.01));
+    expect(matchBonus(c, { result: 'W', isCup: true })).toBe(Math.round(c.annual * 0.02));
+    expect(matchBonus(c, { result: 'D', isCup: false })).toBe(Math.round(c.annual * 0.003));
+    // 1シーズン38試合で25勝しても、勝利給は年俸の3割に届かない
+    expect(matchBonus(c, { result: 'W', isCup: false }) * 25).toBeLessThan(c.annual * 0.3);
+    const kid = clubContract({ catId: 4, age: 16, baseReward: 6500, rating: 40, reqRating: 31 });
+    expect(matchBonus(kid, { result: 'W', isCup: true })).toBe(0);
   });
 });

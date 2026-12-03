@@ -86,6 +86,8 @@ describe('1つの人生の能力カーブ', () => {
         caps: s.statCaps,
         fever: s.zoneFeverMonths || 0,
         power: s.lastPowerBreakdown?.rawMyPower ? Math.round(s.lastPowerBreakdown.rawMyPower) : null,
+        income: s.seasonIncome || null,
+        wins: s.wins,
         logs: logs.filter((t) => !t.startsWith('📅'))
       });
     });
@@ -100,7 +102,18 @@ describe('1つの人生の能力カーブ', () => {
       }
     }
 
-    writeFileSync(OUT, JSON.stringify({ generation: readSave()?.generation, jumps, rows }, null, 1));
+    // シーズン（12月時点）ごとの、年俸と勝利給の内訳
+    const seasons = rows
+      .filter((r) => r.month === 12 && r.income)
+      .map((r) => ({
+        age: r.age,
+        cat: r.cat,
+        salary: r.income.salary,
+        bonus: r.income.bonus,
+        bonusPerSalary: r.income.salary > 0 ? Math.round((r.income.bonus / r.income.salary) * 100) / 100 : null
+      }));
+
+    writeFileSync(OUT, JSON.stringify({ generation: readSave()?.generation, seasons, jumps, rows }, null, 1));
     console.log(`記録 ${rows.length}ヶ月・大きな段差 ${jumps.length}件 → ${OUT}`);
   });
 });

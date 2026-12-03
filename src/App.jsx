@@ -59,15 +59,13 @@ import {
   categoryBelow,
   clubContract,
   cupById,
-  DRAW_REWARD_RATIO,
   emptySeason,
   fixturesForMonth,
   isStudentCategory,
   judgeSeason,
   leagueOf,
-  LOSS_REWARD_RATIO,
   MATCH_GAIN_SCALE,
-  MATCH_MONEY_SCALE,
+  matchBonus,
   NATIONAL_TEAM_CATEGORY,
   recordLeague,
   WORLD_CUP
@@ -248,7 +246,7 @@ const FORESIGHT_DEF = [
     id: 'cryptoLv',
     name: '暗号資産の記憶',
     icon: '🪙',
-    short: '試合賞金 +7%/Lv（上がり幅が大きい）',
+    short: '年俸 +7%/Lv（上がり幅が大きい）',
     baseG: 90000,
     basePt: 32,
     growth: 1.95,
@@ -529,7 +527,7 @@ const EURO_COUNTRIES = {
     rivalRating: 1150,
     rivalQuote: '「フィジカルとゴール数で俺に勝てる奴はいない！」',
     defeatQuote: '「バケモノめ…！この俺がパワーでも決定力でも完敗するとは…！」',
-    perkDesc: '賞金+12% / 身体・決定成長+6%',
+    perkDesc: '年俸+12% / 身体・決定成長+6%',
     intro: '雨。土曜の午後3時。' +
       'スタンドは試合開始の2時間前から埋まっていて、誰も傘をささない。\n' +
       'ここでは、うまいより先に「逃げないこと」が評価される。',
@@ -750,7 +748,7 @@ const ENDINGS_DEF = [
     code: 'ED3',
     name: '欧州チャンピオンズ王者',
     desc: '欧州4大リーグ＆欧州チャンピオンカップ（CC）の舞台で頂点を極める',
-    rewardText: '永続報酬：全能力上限 +14 ＆ 賞金 ×1.20倍',
+    rewardText: '永続報酬：全能力上限 +14 ＆ 年俸 ×1.20倍',
     check: (s) => (s.categoryId || 0) >= 13
   },
   {
@@ -1051,14 +1049,14 @@ const PARTNER_TYPES = {
     name: 'スポーツアナウンサー',
     reqText: '18歳以上 & J3プロ以上 & ファン1,000人',
     checkUnlock: (s) => s.age >= 18 && (s.categoryId || 0) >= 9 && (s.fans || 0) >= 1000,
-    perk: '試合賞金 +15% / ファン +20%'
+    perk: '年俸 +15% / ファン +20%'
   },
   actress: {
     id: 'actress',
     name: '国民的トップ女優',
     reqText: '20歳以上 & J1/欧州以上 & ファン30,000人',
     checkUnlock: (s) => s.age >= 20 && (s.categoryId || 0) >= 11 && (s.fans || 0) >= 30000,
-    perk: '全能力上限 +25 / 試合賞金 +22%'
+    perk: '全能力上限 +25 / 年俸 +22%'
   },
   // ===== ここから下は上位転生を経てから出会う相手 =====
   //
@@ -1137,7 +1135,7 @@ const HOBBIES_DEF = [
     basePt: 150,
     growth: 2.2,
     maxLv: 5,
-    short: '試合賞金+8% & ファン+12%/Lv（記憶永続）'
+    short: '年俸+8% & ファン+12%/Lv（記憶永続）'
   }
 ];
 
@@ -1165,7 +1163,7 @@ const CHARMS_DEF = [
     id: 'charm_cup',
     name: '黄金キャプテンマーク',
     source: 'カップ戦通算3勝',
-    effect: '全試合戦力 +10% / 試合賞金 +18%'
+    effect: '全試合戦力 +10% / 年俸 +18%'
   },
   {
     id: 'charm_club',
@@ -1349,7 +1347,7 @@ const LOCAL_CLUB_FACILITIES = [
     basePt: 70,
     growth: 1.9,
     maxLv: 15,
-    short: 'ファン獲得 +8%/Lv & 試合賞金 +5%/Lv'
+    short: 'ファン獲得 +8%/Lv & 年俸 +5%/Lv'
   },
   {
     id: 'fac_stadium',
@@ -1431,7 +1429,7 @@ const BASE_GENOME_DEF = [
     name: '四か国語のロッカー',
     maxLv: 5,
     condition: 'ベルギーでの戦績',
-    effectDesc: (lv) => `賞金 +${lv * 4}% / ファン +${lv * 4}%`,
+    effectDesc: (lv) => `年俸 +${lv * 4}% / ファン +${lv * 4}%`,
     getStatVal: (s) => (s.euroMastery || {}).belgium || 0,
     step: 50
   },
@@ -1741,7 +1739,7 @@ const BASE_GENOME_DEF = [
     name: '【趣味】多才なる求道者遺伝子',
     maxLv: 5,
     condition: '趣味レベルの累計達成数',
-    effectDesc: (lv) => `試合賞金 +${lv * 4}% / 全成長 +${(lv * 1.5).toFixed(1)}%`,
+    effectDesc: (lv) => `年俸 +${lv * 4}% / 全成長 +${(lv * 1.5).toFixed(1)}%`,
     getStatVal: (s) => s.careerHobbyTotalLv || 0,
     step: 4
   },
@@ -1786,7 +1784,7 @@ const BASE_GENOME_DEF = [
     name: '【地元愛】蒼空FC育成の遺伝子',
     maxLv: 5,
     condition: '蒼空FCの同僚＆施設合計Lv',
-    effectDesc: (lv) => `蒼空FC戦力支援 +${lv * 4}% / 賞金 +${lv * 5}%`,
+    effectDesc: (lv) => `蒼空FC戦力支援 +${lv * 4}% / 年俸 +${lv * 5}%`,
     getStatVal: (s) => {
       const mSum = Object.values(s.clubMates || {}).reduce((a, b) => a + b, 0);
       const fSum = Object.values(s.clubFacilities || {}).reduce((a, b) => a + b, 0);
@@ -2010,7 +2008,7 @@ const BASE_GENOME_DEF = [
     archiveAtLv: 5,
     isPathGenome: true,
     condition: '欧州メガクラブ即戦力契約(18歳)での勝利',
-    effectDesc: (lv) => `全上限 +${(Math.min(5, lv) * 2.5 + Math.max(0, lv - 5) * 0.5).toFixed(2)} / 賞金+${Math.min(5, lv) * 5}%`,
+    effectDesc: (lv) => `全上限 +${(Math.min(5, lv) * 2.5 + Math.max(0, lv - 5) * 0.5).toFixed(2)} / 年俸+${Math.min(5, lv) * 5}%`,
     getStatVal: (s) => s.careerPathWins?.euro_top_18 || 0,
     step: 16
   }
@@ -2046,7 +2044,7 @@ const FUSED_GENOME_DEF = [
     id: 'fused_soulmate_hobby',
     name: '【融合】公私充実の黄金バランス遺伝子',
     parents: ['romance_bond_dna', 'hobby_master_dna'],
-    effectDesc: '全上限 +5 / 全能力成長 +14% / 試合賞金 +18%'
+    effectDesc: '全上限 +5 / 全能力成長 +14% / 年俸 +18%'
   },
   {
     id: 'fused_eternal_king',
@@ -2154,7 +2152,7 @@ const SYNERGY_COMBOS_DEF = [
     id: 'syn_hometown_hero',
     name: '【共鳴】地方創生・魂のキャプテン',
     condText: '地元クラブLv3以上 × 同僚連携Lv4以上 × 蒼空FC遺伝子 Lv2以上',
-    effectText: '試合賞金 +35% ＆ 獲得継承結晶 +20%',
+    effectText: '年俸 +35% ＆ 獲得継承結晶 +20%',
     check: (s) =>
       (s.localClubLv || 1) >= 3 && (s.relations?.teamChem || 1) >= 4 && (s.genomes?.local_club_dna || 0) >= 2
   },
@@ -2389,8 +2387,8 @@ const BREAKTHROUGHS_DEF = [
     id: 'dense_schedule',
     name: '過密日程カレンダー',
     tag: '永続試合',
-    short: '1試合ごとの賞金・確信・ゲノム蓄積が2倍',
-    desc: '連戦の中でも1試合ごとに得るものが増える。公式戦の賞金・確信・ファン・ゲノムの出場数の蓄積が2倍になる（試合数そのものは大会日程どおり）。',
+    short: '1試合ごとの確信・ファン・ゲノム蓄積が2倍',
+    desc: '連戦の中でも1試合ごとに得るものが増える。公式戦の確信・ファン・ゲノムの出場数の蓄積が2倍になる（試合数そのものは大会日程どおり。勝利給は年俸で決まるので変わらない）。',
     costMoney: 320000,
     costTactics: 880
   },
@@ -2503,7 +2501,7 @@ const UPGRADES_DEF = [
     basePt: 50,
     growth: 1.72,
     maxLv: 20,
-    short: '試合賞金 +12%/Lv',
+    short: '年俸 +12%/Lv',
     desc: 'メーカーや企業との個人契約により、公式戦勝利時の報酬が大きく増える（JFL以上解放）。'
   },
   {
@@ -2944,6 +2942,13 @@ const computeMoneyMult = (s) => {
     (s.unlockedEndings?.includes('ed_euro_king') ? 1.2 : 1.0) *
     (syns.some((x) => x.id === 'syn_hometown_hero') ? 1.35 : 1.0)
   );
+};
+
+// 今シーズンの勝利給の合計（資金の説明に出す）。シーズンの切り替えは月の年俸のところでする
+const addSeasonBonus = (s, amount) => {
+  if (!amount) return;
+  const cur = s.seasonIncome?.age === s.age ? s.seasonIncome : { age: s.age, salary: 0, bonus: 0 };
+  s.seasonIncome = { ...cur, bonus: cur.bonus + amount };
 };
 
 // --- お守り＆特性最大装備枠計算（超過分は自動解除するヘルパーも併設） ---
@@ -4434,7 +4439,7 @@ export default function App() {
       if (s.zoneCharge >= 100) {
         s.zoneCharge = 0;
         s.zoneFeverMonths = 6;
-        const msg = '🔥【ZONE FEVER 自動突入】極限集中状態に突入！6ヶ月間、全成長×2.2倍・戦力×1.3倍・賞金×1.6倍！';
+        const msg = '🔥【ZONE FEVER 自動突入】極限集中状態に突入！6ヶ月間、全成長×2.2倍・戦力×1.3倍・年俸×1.6倍！';
         s.storyFlavor = msg;
         addLogMsg(s, msg, 'levelup');
         if (!suppressToast) {
@@ -5028,8 +5033,9 @@ export default function App() {
       // 1試合から得るものを2倍にする形で同じ意味を残す。
       const isBtBannedHere = s.activeChallenge === 'ch_no_memory' || s.activeChallenge === 'ch_ascetic_god';
       const denseMult = !isBtBannedHere && s.breakthroughs?.dense_schedule ? 2 : 1;
-      // 学生年代は試合でお金が入らない（月のお小遣いだけ。本人指示 2026-12-04）
-      const moneyScale = isStudentCategory(s.categoryId) ? 0 : MATCH_MONEY_SCALE * denseMult;
+      // 勝利給は年俸の1%（src/data/seasonCalendar.js matchBonus）。学生年代は0（月のお小遣いだけ。本人指示 2026-12-04）。
+      // 過密日程の2倍・ZONEの1.6倍は勝利給に掛けない（v0.7.1）。掛けると勝利給が年俸と同じ額まで膨らんだ。
+      // ZONEのお金1.6倍は月の年俸の側に掛ける。
       const gainScale = MATCH_GAIN_SCALE * denseMult;
       // 出場数・勝利数などの通算（ゲノムの条件）は、期待値が gainScale になるよう
       // この試合を「数えるか」を1回だけ抽選する。表示は整数のまま保てる。
@@ -5398,7 +5404,6 @@ export default function App() {
       if (isMom) s.momCount += 1;
 
       const feverMoneyMult = (s.zoneFeverMonths || 0) > 0 ? 1.6 : 1.0;
-      const activeMoneyMult = computeMoneyMult(s) * feverMoneyMult;
 
       const fanMult =
         (1 + (u.school_clinic || 0) * 0.1) *
@@ -5443,13 +5448,13 @@ export default function App() {
 
         // 大会の優勝（cupsWon・intlCupsWon）は、勝ち上がりを見ている playMonthFixtures が数える
 
-        const streakBonus = 1 + Math.min(1.0, s.winStreak * 0.06);
         const momMult = isMom ? 1.45 : 1.0;
         const cupMult = isCupMatch ? 2.1 : 1.0;
-        const rewardG = Math.round(cat.baseReward * activeMoneyMult * streakBonus * momMult * cupMult * moneyScale);
+        const rewardG = Math.round(matchBonus(s.contract, { result: 'W', isCup: isCupMatch }));
         const gainFans = Math.round(cat.fanGain * fanMult * momMult * cupMult * gainScale);
 
         s.money += rewardG;
+        addSeasonBonus(s, rewardG);
         s.fans += gainFans;
         s.tactics = Number(
           (s.tactics + (isIntl ? 15 : isCupMatch ? 5 : 2) * feverMoneyMult * tStyle.ptGainMult * gainScale).toFixed(1)
@@ -5494,8 +5499,9 @@ export default function App() {
         }
       } else if (isDraw) {
         s.winStreak = 0;
-        const rewardG = Math.round(cat.baseReward * DRAW_REWARD_RATIO * activeMoneyMult * moneyScale);
+        const rewardG = Math.round(matchBonus(s.contract, { result: 'D', isCup: isCupMatch }));
         s.money += rewardG;
+        addSeasonBonus(s, rewardG);
         s.fans += Math.round(cat.fanGain * 0.3 * fanMult * gainScale);
         s.lastMatchReport = {
           result: 'DRAW',
@@ -5510,8 +5516,7 @@ export default function App() {
       } else {
         s.winStreak = 0;
         // 負けは賞金なし（spec5 §2-1-3）。負けても稼げたので、勝てないカテゴリに居座れていた
-        const rewardG = Math.round(cat.baseReward * LOSS_REWARD_RATIO * activeMoneyMult * moneyScale);
-        s.money += rewardG;
+        const rewardG = 0;
         s.lastMatchReport = {
           result: 'LOSS',
           score: `${myGoals}-${oppGoals}`,
@@ -7034,7 +7039,7 @@ export default function App() {
                 title: '【第2転生解禁】欧州メガクラブ即戦力プロ契約',
                 unlocked: true,
                 reqText: '上位転生特典（能力ハードルなし・即契約可）',
-                perkSummary: '賞金+5%/Lv & 上限上昇・18歳から欧州トップリーグ主力へ',
+                perkSummary: '年俸+5%/Lv & 上限上昇・18歳から欧州トップリーグ主力へ',
                 genomeId: 'euro_top_18_dna',
                 genomeName: '欧州メガクラブ即戦力遺伝子',
                 bonusMoney: bonusG * 4,
@@ -7197,10 +7202,13 @@ export default function App() {
 
       // クラブから入るお金。学生はお小遣い（仕送り）、社会人リーグ以上は年俸の月割り。
       // シーズン（年齢）かカテゴリが変わったら契約を決め直す（src/data/seasonCalendar.js）
+      // スポンサー契約などでお金の倍率が変わったときも、その月から年俸に反映する（v0.7.1）
+      const moneyMult = Math.round(computeMoneyMult(newState) * 1000) / 1000;
       if (
         !newState.contract ||
         newState.contract.catId !== newState.categoryId ||
-        newState.contract.age !== newState.age
+        newState.contract.age !== newState.age ||
+        (newState.contract.kind === '年俸' && newState.contract.moneyMult !== moneyMult)
       ) {
         const cc = CATEGORIES[newState.categoryId];
         newState.contract = clubContract({
@@ -7209,10 +7217,18 @@ export default function App() {
           baseReward: cc?.baseReward,
           rating: getTotalRating(newState),
           reqRating: cc?.reqRating,
-          lastSeason: newState.lastSeason
+          lastSeason: newState.lastSeason,
+          moneyMult
         });
       }
-      newState.money += newState.contract.monthly;
+      // ZONE中は年俸の月割りが1.6倍（v0.7.1 まで勝利給の側に掛かっていた）。お小遣い・仕送りには掛けない
+      const paid = Math.round(
+        newState.contract.monthly * (newState.contract.kind === '年俸' && (newState.zoneFeverMonths || 0) > 0 ? 1.6 : 1)
+      );
+      newState.money += paid;
+      // 今シーズンにクラブから入ったお金の内訳（資金の説明に出す。計測にも使う）
+      if (newState.seasonIncome?.age !== newState.age) newState.seasonIncome = { age: newState.age, salary: 0, bonus: 0 };
+      newState.seasonIncome = { ...newState.seasonIncome, salary: newState.seasonIncome.salary + paid };
 
       // 公式戦。v0.7 から年間カレンダーどおり月に数試合（src/data/seasonCalendar.js）。
       // v0.6 までは2ヶ月に1試合で、6月と12月がカップ戦だった。
@@ -9679,7 +9695,11 @@ ${activeChObj.rewardText}`}
           {gameState.contract?.kind === '年俸' && (
             <span
               className="whitespace-nowrap text-amber-200/80"
-              title="年俸。毎年1月に、昨季の勝点とチーム内の序列で決め直し、毎月12分の1ずつ入る。試合で入るのは勝利給（年俸の1%ほど）だけ"
+              title={`年俸。毎年1月に、昨季の勝点・チーム内の序列・スポンサーなどの収入倍率で決め直し、毎月12分の1ずつ入る（ZONE中は1.6倍）。勝利給は1勝で年俸の1%（カップ戦・国際試合は2%、引き分けは0.3%）。${
+                gameState.seasonIncome?.age === gameState.age
+                  ? `今季ここまで 年俸${formatYen(gameState.seasonIncome.salary)}・勝利給${formatYen(gameState.seasonIncome.bonus)}`
+                  : ''
+              }`}
             >
               年俸: {formatYen(gameState.contract.annual)}
             </span>
@@ -12203,7 +12223,9 @@ ${activeChObj.rewardText}`}
                 <div className="font-bold text-emerald-300">② 居場所は勝点で決まる</div>
                 <p>
                   社会人リーグから上は、1月にその年の勝点で昇格・残留・降格が決まります。
-                  負けた試合の賞金はありません。チームの平均に届かないうちはベンチで、出番が減ります。
+                  お金の柱は年俸で、昨季の勝点とチーム内の序列で毎年決め直します。勝利給は1勝で年俸の1%ほど、負けた試合は0です。
+                  学生のうちは試合の結果に関係なく、毎月のお小遣い（大学は仕送り）が入ります。
+                  チームの平均に届かないうちはベンチで、出番が減り、年俸も下がります。
                   社会人リーグで2年続けて降格ラインを割ると、契約の話が来なくなります。
                 </p>
               </div>
