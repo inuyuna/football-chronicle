@@ -38,6 +38,7 @@ import {
   reachedMilestone
 } from './data/romanceEvents.js';
 import { ENDING_FLAVOR, ascensionFlavor, timeLeapFlavor } from './data/flavorText.js';
+import { CLUB_NAME_MAX_LEN, pickClubName } from './data/clubNames.js';
 import {
   BREAKTHROUGH_UNLOCK_GEN,
   GEAR_UNLOCK_GEN,
@@ -143,6 +144,13 @@ const minCategoryForAge = (age) => {
 };
 
 const CONTRACT_KEEP_RATIO = 0.72;
+
+// 所属先の名前を枠（cat<id> / path_<id>）から決めて入れる。src/data/clubNames.js
+// clubSlot はプレイヤーが名前を変えるときに、どの枠の名前かを知るために持つ
+const setClubBySlot = (s, slot, fallback) => {
+  s.clubSlot = slot;
+  s.clubName = pickClubName(slot, s.totalGenerations || s.generation, s.customClubNames, fallback);
+};
 // 最下層（キッズスクール）でも契約がもらえなくなる総合力。ここで現役引退。
 const CONTRACT_FLOOR_RATING = 4.5;
 
@@ -869,12 +877,12 @@ const CHALLENGES_DEF = [
 // --- 所属カテゴリ（全19段階：100周目神域バランス・円単位報酬） ---
 const CATEGORIES = [
   { id: 0, name: 'キッズサッカースクール', clubDefault: '蒼空キッズSC', reqRating: 0, oppPower: 4.5, baseReward: 800, fanGain: 1 },
-  { id: 1, name: '地域ジュニア少年団', clubDefault: '蒼空FCジュニア', reqRating: 6.5, oppPower: 7.5, baseReward: 1500, fanGain: 2 },
-  { id: 2, name: '地元中学校サッカー部', clubDefault: '蒼空市立第一中学', reqRating: 13, oppPower: 14.5, baseReward: 2600, fanGain: 4 },
-  { id: 3, name: 'Jクラブ下部ジュニアユース', clubDefault: '蒼空FC JY', reqRating: 21, oppPower: 23, baseReward: 4200, fanGain: 9 },
-  { id: 4, name: '地元県立高校サッカー部', clubDefault: '県立蒼空高校', reqRating: 31, oppPower: 34, baseReward: 6500, fanGain: 18 },
-  { id: 5, name: '名門Jユース・全国強豪校', clubDefault: '蒼空FCユース', reqRating: 45, oppPower: 49, baseReward: 10000, fanGain: 38 },
-  { id: 6, name: '大学サッカー部', clubDefault: '東都体育大学蹴球部', reqRating: 58, oppPower: 64, baseReward: 14500, fanGain: 65 },
+  { id: 1, name: '小学生年代・地域リーグ', clubDefault: '蒼空FCジュニア', reqRating: 6.5, oppPower: 7.5, baseReward: 1500, fanGain: 2 },
+  { id: 2, name: '中学年代・地区リーグ', clubDefault: '蒼空市立第一中学', reqRating: 13, oppPower: 14.5, baseReward: 2600, fanGain: 4 },
+  { id: 3, name: '中学年代・クラブユース上位', clubDefault: '蒼空FC JY', reqRating: 21, oppPower: 23, baseReward: 4200, fanGain: 9 },
+  { id: 4, name: '高校年代・県リーグ', clubDefault: '県立蒼空高校', reqRating: 31, oppPower: 34, baseReward: 6500, fanGain: 18 },
+  { id: 5, name: '高校年代・全国トップリーグ', clubDefault: '蒼空FCユース', reqRating: 45, oppPower: 49, baseReward: 10000, fanGain: 38 },
+  { id: 6, name: '大学リーグ', clubDefault: '東都体育大学蹴球部', reqRating: 58, oppPower: 64, baseReward: 14500, fanGain: 65 },
   { id: 7, name: '都道府県社会人リーグ', clubDefault: '蒼空FC社会人', reqRating: 82, oppPower: 90, baseReward: 24000, fanGain: 130 },
   { id: 8, name: 'JFL（日本フットボールL）', clubDefault: '蒼空FC（JFL）', reqRating: 125, oppPower: 138, baseReward: 42000, fanGain: 300 },
   { id: 9, name: 'J3リーグ（プロ契約）', clubDefault: '蒼空FC（J3トップ）', reqRating: 195, oppPower: 215, baseReward: 85000, fanGain: 800 },
@@ -888,6 +896,11 @@ const CATEGORIES = [
   { id: 17, name: '銀河評議会代表イレブン', clubDefault: 'アストラル評議会代表', reqRating: 55000, oppPower: 61000, baseReward: 160000000, fanGain: 12000000 },
   { id: 18, name: '宇宙フットボール評議会・最高神', clubDefault: 'コスモ・スープリームFC', reqRating: 180000, oppPower: 200000, baseReward: 650000000, fanGain: 55000000 }
 ];
+
+// （v0.7.1）学生カテゴリの name は「学校・クラブの名前」ではなく「年代とリーグの格」にした。
+// 進路「地域強豪クラブ」（ジュニアユース）で、カテゴリ名「地元中学校サッカー部」と
+// クラブ名「蒼空ユナイテッドJY」が並んでいたため（Gemini 第5回答 §1-3）。
+// 学校名・クラブ名は clubName（src/data/clubNames.js）が持つ。
 
 // --- 俺TUEEEE無双ランク（1周目は「無名の補欠候補」からスタート） ---
 const getUnrivaledRank = (age, rating, totalGenerations = 1) => {
@@ -3621,7 +3634,9 @@ export default function App() {
         prophecyLv: 0,
         stockLv: 0,
         cryptoLv: 0,
-        manualBuyMax: {}
+        manualBuyMax: {},
+        customClubNames: {},
+        homeClubName: '蒼空FC'
       },
       inheritedBreakthroughs = {},
       inheritedHabitMastery = {},
@@ -3886,7 +3901,14 @@ export default function App() {
         position: posObj.id,
         careerPath: isTwilightChallenge ? 'jfl_path' : 'school_kids',
         careerPathLabel: isTwilightChallenge ? 'ベテラン再挑戦' : 'キッズスクール生',
-        clubName: isTwilightChallenge ? '蒼空FC社会人' : '蒼空キッズSC',
+        clubName: pickClubName(
+          isTwilightChallenge ? 'cat7' : 'cat0',
+          totalGens,
+          persistentPerks.customClubNames,
+          isTwilightChallenge ? '蒼空FC社会人' : '蒼空キッズSC'
+        ),
+        clubSlot: isTwilightChallenge ? 'cat7' : 'cat0',
+        customClubNames: { ...(persistentPerks.customClubNames || {}) },
         euroCountry: 'england',
 
         age: startAge,
@@ -4132,6 +4154,9 @@ export default function App() {
         archivedGenomes: autoArchived,
         tutorialSeenVersion: parsed.tutorialSeenVersion || 0,
         clubName: parsed.clubName || CATEGORIES[parsed.categoryId || 0]?.clubDefault || '蒼空FC',
+        // v0.7.1 より前のセーブには枠が無い。いまのカテゴリの枠として扱う（名前の書き換え用）
+        clubSlot: parsed.clubSlot || `cat${parsed.categoryId || 0}`,
+        customClubNames: parsed.customClubNames || {},
         qolToggles: {
           autoGearBuy: parsed.qolToggles?.autoGearBuy !== undefined ? Boolean(parsed.qolToggles.autoGearBuy) : true,
           // 旧既定は ON だった。秘書を買っていないのに ON のまま保存されているセーブは、
@@ -4208,6 +4233,9 @@ export default function App() {
   const [truckEventModal, setTruckEventModal] = useState(null);
   const [showSeasonTable, setShowSeasonTable] = useState(false);
   const [confirmEndLife, setConfirmEndLife] = useState(false);
+  // 名前の書き換え中の欄（'club' = いまの所属 / 'home' = 地元クラブ）と下書き
+  const [renameTarget, setRenameTarget] = useState(null);
+  const [renameDraft, setRenameDraft] = useState('');
   const [confirmReincarnate, setConfirmReincarnate] = useState(false);
   const [confirmAscend, setConfirmAscend] = useState(false);
   const [creatorModal, setCreatorModal] = useState(() => ({
@@ -5503,7 +5531,7 @@ export default function App() {
       // 到達した最高カテゴリ。衰えて降格してもここは下がらない。
       // 上位転生の条件判定に使う（寿命で引退したあとでも転生できるように）
       s.peakCategoryId = Math.max(s.peakCategoryId || 0, i);
-      s.clubName = nextCat.clubDefault;
+      setClubBySlot(s, `cat${i}`, nextCat.clubDefault);
       // 契約金。学生年代の移籍では出ない（お金は月のお小遣いだけ）
       const bonus = isStudentCategory(i) ? 0 : Math.round(nextCat.baseReward * 1.6);
       s.money += bonus;
@@ -5535,8 +5563,8 @@ export default function App() {
       // 文面は淡々と（docs/gemini/2026-12-04_gemini_spec5.md §4 の文例）
       const genNum = s.totalGenerations || s.generation || 1;
       const head = via === 'scout'
-        ? `🔭【スカウト】${s.age}歳。${nextCat.name}から声がかかった。`
-        : `📈【昇格】勝点${points}。${nextCat.name}へ上がる。`;
+        ? `🔭【スカウト】${s.age}歳。${s.clubName}（${nextCat.name}）から声がかかった。`
+        : `📈【昇格】勝点${points}。${nextCat.name}の${s.clubName}へ移る。`;
       let body = '';
       if (firstPro) {
         body = `プロ契約の書類にサインをした。昨日までと同じボールを蹴っているはずなのに、芝の匂いも、スタンドの視線もまるで違う。${s.playerName}はようやく、スタートラインに立った。`;
@@ -5565,7 +5593,7 @@ export default function App() {
       const toCat = CATEGORIES[i];
       if (!toCat) return;
       s.categoryId = i;
-      s.clubName = toCat.clubDefault;
+      setClubBySlot(s, `cat${i}`, toCat.clubDefault);
       const first = markFirst(s, 'first_relegation');
       const head = reason === 'contract'
         ? `📉【契約打ち切り】${fromCat.name}での契約を更新されず、${toCat.name}へ。「もう以前の動きではない」とコーチは言った。`
@@ -5999,7 +6027,7 @@ export default function App() {
         const schoolLimit = CATEGORY_MAX_AGE[newState.categoryId];
         if (schoolLimit !== undefined && newState.age > schoolLimit) {
           newState.categoryId = 7;
-          newState.clubName = CATEGORIES[7].clubDefault;
+          setClubBySlot(newState, 'cat7', CATEGORIES[7].clubDefault);
           const outMsg = `🎓【卒業】${newState.age}歳。学生の舞台を離れ、${CATEGORIES[7].name}へ。`;
           newState.storyFlavor = outMsg;
           addLogMsg(newState, outMsg, 'story');
@@ -6667,7 +6695,17 @@ export default function App() {
           newState.activeChallenge === 'ch_twilight_32' ||
           newState.activeChallenge === 'ch_ascetic_god';
 
-        const resolveCareerOptions = (ageKey, heading, sub, opts) => {
+        const resolveCareerOptions = (ageKey, heading, sub, rawOpts) => {
+          // 進路ごとのチーム・学校名は周回ごとに架空の候補から選ぶ（src/data/clubNames.js）
+          const opts = rawOpts.map((o) => ({
+            ...o,
+            clubTitle: pickClubName(
+              `path_${o.id}`,
+              newState.totalGenerations || newState.generation,
+              newState.customClubNames,
+              o.clubTitle
+            )
+          }));
           // 進路を自分で決めずに済ませる設定。
           //
           // 本人の要望（2026-11-26）:
@@ -6692,6 +6730,7 @@ export default function App() {
             newState.careerPath = bestOpt.id;
             newState.careerPathLabel = bestOpt.shortTitle;
             newState.clubName = bestOpt.clubTitle || bestOpt.shortTitle;
+            newState.clubSlot = `path_${bestOpt.id}`;
             newState.categoryId = Math.max(newState.categoryId, bestOpt.setCategoryId ?? newState.categoryId);
             newState.money += bestOpt.bonusMoney || 0;
             if (bestOpt.achievementId && !newState.achievements.includes(bestOpt.achievementId)) {
@@ -7027,7 +7066,7 @@ export default function App() {
             newState.careerPathLabel = '大卒・社会人/プロ挑戦';
             if (newState.categoryId < 7) {
               newState.categoryId = 7;
-              newState.clubName = CATEGORIES[7].clubDefault;
+              setClubBySlot(newState, 'cat7', CATEGORIES[7].clubDefault);
             }
             addLogMsg(
               newState,
@@ -8207,7 +8246,9 @@ export default function App() {
         prophecyLv: prev.prophecyLv || 0,
         stockLv: prev.stockLv || 0,
         cryptoLv: prev.cryptoLv || 0,
-        manualBuyMax: { ...(prev.manualBuyMax || {}) }
+        manualBuyMax: { ...(prev.manualBuyMax || {}) },
+        customClubNames: { ...(prev.customClubNames || {}) },
+        homeClubName: prev.homeClubName
       };
 
       const nextGenNum = (prev.totalGenerations || prev.generation) + 1;
@@ -8280,7 +8321,9 @@ export default function App() {
           prophecyLv: prev.prophecyLv || 0,
           stockLv: prev.stockLv || 0,
           cryptoLv: prev.cryptoLv || 0,
-          manualBuyMax: { ...(prev.manualBuyMax || {}) }
+          manualBuyMax: { ...(prev.manualBuyMax || {}) },
+        customClubNames: { ...(prev.customClubNames || {}) },
+        homeClubName: prev.homeClubName
         },
         prev.breakthroughs,
         prev.mastery,
@@ -8375,7 +8418,9 @@ export default function App() {
           prophecyLv: snap ? snap.prophecyLv : prev.prophecyLv || 0,
           stockLv: snap ? snap.stockLv || 0 : prev.stockLv || 0,
           cryptoLv: snap ? snap.cryptoLv || 0 : prev.cryptoLv || 0,
-          manualBuyMax: { ...(prev.manualBuyMax || {}) }
+          manualBuyMax: { ...(prev.manualBuyMax || {}) },
+        customClubNames: { ...(prev.customClubNames || {}) },
+        homeClubName: prev.homeClubName
         },
         snap ? snap.breakthroughs : prev.breakthroughs,
         snap ? snap.mastery : prev.mastery,
@@ -8529,6 +8574,7 @@ export default function App() {
         careerPath: opt.id,
         careerPathLabel: opt.shortTitle,
         clubName: opt.clubTitle || opt.shortTitle,
+        clubSlot: `path_${opt.id}`,
         categoryId: Math.max(prev.categoryId, opt.setCategoryId ?? prev.categoryId),
         money: prev.money + (opt.bonusMoney || 0),
         storyFlavor: `🧭【進路決定】「${opt.title}」へ進学！新たな仲間とライバルが待つ舞台へ踏み出した！`,
@@ -8703,7 +8749,9 @@ export default function App() {
             prophecyLv: workingPrev.prophecyLv || 0,
             stockLv: workingPrev.stockLv || 0,
             cryptoLv: workingPrev.cryptoLv || 0,
-            manualBuyMax: { ...(workingPrev.manualBuyMax || {}) }
+            manualBuyMax: { ...(workingPrev.manualBuyMax || {}) },
+        customClubNames: { ...(workingPrev.customClubNames || {}) },
+        homeClubName: workingPrev.homeClubName
           },
           {},
           isSecondPlusAsc ? {} : { ...(workingPrev.mastery || {}) },
@@ -8835,7 +8883,9 @@ export default function App() {
             prophecyLv: workingPrev.prophecyLv || 0,
             stockLv: workingPrev.stockLv || 0,
             cryptoLv: workingPrev.cryptoLv || 0,
-            manualBuyMax: { ...(workingPrev.manualBuyMax || {}) }
+            manualBuyMax: { ...(workingPrev.manualBuyMax || {}) },
+        customClubNames: { ...(workingPrev.customClubNames || {}) },
+        homeClubName: workingPrev.homeClubName
           },
           workingPrev.breakthroughs,
           workingPrev.mastery,
@@ -8870,6 +8920,59 @@ export default function App() {
     (gameState.legacyUpgrades?.free_leap || 0) >= 1 &&
     !gameState.isRetired &&
     gameState.age >= 15;
+
+  // --- 所属チーム・学校・地元クラブの名前を変える（Gemini 第5回答 §3-1）---
+  // 変えた名前は枠ごとに覚え、次の人生で同じ枠に入ったときもその名前になる。
+  // 空欄で確定すると、周回ごとの候補（src/data/clubNames.js）に戻る。
+  const startRename = (target) => {
+    setRenameTarget(target);
+    setRenameDraft(
+      target === 'home' ? gameState.homeClubName || '蒼空FC' : gameState.clubName || currentCat.clubDefault
+    );
+  };
+  const commitRename = () => {
+    const name = renameDraft.trim().slice(0, CLUB_NAME_MAX_LEN);
+    setGameState((prev) => {
+      if (renameTarget === 'home') {
+        return { ...prev, homeClubName: name || '蒼空FC' };
+      }
+      const slot = prev.clubSlot || `cat${prev.categoryId}`;
+      const custom = { ...(prev.customClubNames || {}) };
+      if (name) custom[slot] = name;
+      else delete custom[slot];
+      const next = { ...prev, customClubNames: custom, clubSlot: slot };
+      next.clubName =
+        name ||
+        pickClubName(slot, prev.totalGenerations || prev.generation, custom, CATEGORIES[prev.categoryId]?.clubDefault);
+      return next;
+    });
+    setRenameTarget(null);
+  };
+  const renameEditor = (
+    <span className="inline-flex items-center gap-1">
+      <input
+        value={renameDraft}
+        maxLength={CLUB_NAME_MAX_LEN}
+        onChange={(e) => setRenameDraft(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') commitRename();
+          if (e.key === 'Escape') setRenameTarget(null);
+        }}
+        aria-label="新しい名前"
+        className="bg-slate-900 border border-slate-600 px-1 py-0.5 text-[10px] text-white w-40"
+        autoFocus
+      />
+      <button onClick={commitRename} className="px-1.5 py-0.5 bg-sky-800 text-white text-[9px] cursor-pointer">
+        決定
+      </button>
+      <button
+        onClick={() => setRenameTarget(null)}
+        className="px-1.5 py-0.5 bg-slate-800 text-slate-300 text-[9px] cursor-pointer"
+      >
+        やめる
+      </button>
+    </span>
+  );
 
   const requestEndLife = () => {
     setGameState((prev) => {
@@ -9387,7 +9490,7 @@ export default function App() {
   return (
     <div className="min-h-screen md:h-screen bg-slate-950 text-slate-200 flex flex-col font-sans select-none overflow-x-hidden md:overflow-hidden">
       {/* ================= ヘッダーバー（1.5x / 2x / 3x対応） ================= */}
-      <header className="shrink-0 bg-slate-900 border-b border-slate-800 px-2 py-1 flex items-center justify-between gap-1.5">
+      <header className="shrink-0 bg-slate-900 border-b border-slate-800 px-2 py-1 flex flex-wrap items-center justify-between gap-1.5 max-w-full">
         <div className="flex items-center gap-1.5 min-w-0">
           <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 bg-indigo-950 border border-indigo-700 text-indigo-300 shrink-0">
             周回.{gameState.totalGenerations || gameState.generation}
@@ -9507,72 +9610,86 @@ ${activeChObj.rewardText}`}
           v0.35 で足した「現在地の帯」と、左カラムの資金・確信・ファン・年齢・所属・結晶が
           同じ数字を二重に出していた。左カラムは体と能力とログに絞った。
           ================= */}
-      <div className="shrink-0 bg-slate-950 border-b border-slate-800 px-2 py-1 flex items-center gap-2 overflow-x-auto text-[10px] font-mono whitespace-nowrap tabular-nums">
-        <span className="text-amber-300 font-bold">
-          {gameState.age}歳{gameState.month}月
+      {/* v0.7.1: 横スクロールを出さない。スマホ幅では折り返す（Gemini 第5回答 §2-1）。
+          数字は絵文字だけにせず、必ず日本語のラベルを付ける（§2-2）。
+          引退の目安・最高総合は左カラムへ、お小遣い・仕送りは資金の説明へ移した。年俸はオーナー指示で残す */}
+      <div className="shrink-0 bg-slate-950 border-b border-slate-800 px-2 py-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] font-mono tabular-nums max-w-full">
+        <span className="whitespace-nowrap">
+          <span className="text-amber-300 font-bold">
+            {gameState.age}歳{gameState.month}月
+          </span>{' '}
+          <span className={`px-1 border text-[8.5px] font-bold ${condition.badge}`}>{condition.label}</span>{' '}
+          <span className="text-indigo-300">Lv.{gameState.level}</span>
         </span>
-        <span className="text-slate-500">
-          (引退{gameState.maxRetireAge}歳{stage.isDecay ? '・衰え中' : ''})
+        <span className="min-w-0 max-w-full">
+          <span className="text-sky-300 font-bold">{currentCat.name}</span>{' '}
+          <span className="text-slate-300">{gameState.clubName || currentCat.clubDefault}</span>
+          {nextCat && (
+            <span className="text-slate-500 whitespace-nowrap">
+              {' '}
+              {gameState.categoryId === 6
+                ? `卒業後の目安: 社会人〜プロ（総合${formatNum(CATEGORIES[7].reqRating)}〜）`
+                : gameState.categoryId < 6
+                  ? `次の進路の目安: ${nextCat.name}（総合${formatNum(nextCat.reqRating)}〜）`
+                  : `次: ${nextCat.name} ${promoteLine != null ? `勝点${promoteLine}` : `総合${formatNum(nextCat.reqRating)}`}`}
+            </span>
+          )}
         </span>
-        <span className={`px-1 border text-[8.5px] font-bold ${condition.badge}`}>{condition.label}</span>
-        <span className="text-indigo-300">Lv.{gameState.level}</span>
-        <span className="text-slate-600">/</span>
-        <span className="text-sky-300 font-bold">{currentCat.name}</span>
-        <span className="text-slate-300">{gameState.clubName || currentCat.clubDefault}</span>
-        {nextCat && (
-          <span className="text-slate-500">
-            次:{nextCat.name} {promoteLine != null ? `勝点${promoteLine}` : `総合${formatNum(nextCat.reqRating)}`}
+        <span className="whitespace-nowrap">
+          <span className="text-emerald-300 font-bold">{gameState.position}</span>{' '}
+          <span className="text-slate-200">
+            総合 <span className="text-white font-bold">{formatNum(rating, 1)}</span>
           </span>
-        )}
-        <span className="text-slate-600">/</span>
-        <span className="text-emerald-300 font-bold">{gameState.position}</span>
-        <span className="text-slate-600">/</span>
-        <span className="text-slate-200">
-          総合 <span className="text-white font-bold">{formatNum(rating, 1)}</span>
-          <span className="text-slate-500"> (最高{formatNum(gameState.peakRatingReached || 0, 1)})</span>
         </span>
-        <span className="text-slate-600">/</span>
-        <span className="text-slate-300">
-          {formatNum(gameState.matchesPlayed)}試合
+        <span
+          className="whitespace-nowrap text-slate-300"
+          title="この人生で本人が出場した試合だけを数える。ベンチで出番がなかった試合は入らない。チームの成績は「試合・戦術」タブの「今季のリーグ戦」"
+        >
+          出場{formatNum(gameState.matchesPlayed)}試合
           <span className="text-amber-200"> {formatNum(gameState.wins)}勝</span>
           <span className="text-rose-200"> {formatNum(gameState.goals)}G</span>
           <span className="text-indigo-200"> {formatNum(gameState.assists)}A</span>
         </span>
-        <span className="text-slate-600">/</span>
-        <span className="text-amber-300" title="所持資金">
-          💰{formatYen(gameState.money)}
-        </span>
-        {gameState.contract && (
+        <span className="flex flex-wrap gap-x-2 gap-y-0.5">
           <span
-            className="text-amber-200/80"
+            className="whitespace-nowrap text-amber-300"
             title={
-              gameState.contract.kind === '年俸'
-                ? '年俸。毎年1月に、昨季の勝点とチーム内の序列で決め直す。試合で入るのは勝利給だけ'
-                : '学生のうちは試合の結果に関係なく、毎月決まった額だけ入る'
+              gameState.contract && gameState.contract.kind !== '年俸'
+                ? `所持資金。${gameState.contract.kind}は毎月${formatYen(gameState.contract.monthly)}（試合の結果に関係なく入る）`
+                : '所持資金'
             }
           >
-            {gameState.contract.kind === '年俸'
-              ? `年俸${formatYen(gameState.contract.annual)}`
-              : `${gameState.contract.kind} 月${formatYen(gameState.contract.monthly)}`}
+            資金: {formatYen(gameState.money)}
           </span>
-        )}
-        {/* v0.7: 数字も周回ごとに増える。1周目は資金だけ（確信=3周目 / ファン=9周目 / 結晶=2周目） */}
-        {canConviction && (
-          <span className="text-sky-300" title="確信">
-            🧠{formatNum(gameState.tactics)}
-          </span>
-        )}
-        {canFans && (
-          <span className="text-emerald-300" title={`ファン（${fanRank.title}）`}>
-            📣{formatNum(gameState.fans)}
-          </span>
-        )}
-        {canUse('crystals') && (
-          <span className="text-purple-300" title="継承結晶（カッコ内はいまタイムリープしたときの獲得量）">
-            💎{formatNum(gameState.legacyPoints)}
-            <span className="text-emerald-400">(+{formatNum(legacyGain)})</span>
-          </span>
-        )}
+          {gameState.contract?.kind === '年俸' && (
+            <span
+              className="whitespace-nowrap text-amber-200/80"
+              title="年俸。毎年1月に、昨季の勝点とチーム内の序列で決め直し、毎月12分の1ずつ入る。試合で入るのは勝利給（年俸の1%ほど）だけ"
+            >
+              年俸: {formatYen(gameState.contract.annual)}
+            </span>
+          )}
+          {/* v0.7: 数字も周回ごとに増える。1周目は資金だけ（確信=3周目 / ファン=9周目 / 結晶=2周目） */}
+          {canConviction && (
+            <span className="whitespace-nowrap text-sky-300" title="確信。練習と試合で貯まり、道具やブレイクスルーの購入に使う">
+              確信: {formatNum(gameState.tactics)}
+            </span>
+          )}
+          {canFans && (
+            <span className="whitespace-nowrap text-emerald-300" title={`ファン（${fanRank.title}）`}>
+              ファン: {formatNum(gameState.fans)}人
+            </span>
+          )}
+          {canUse('crystals') && (
+            <span
+              className="whitespace-nowrap text-purple-300"
+              title="継承結晶。カッコ内は、いまの成績で引退したときに得られる量"
+            >
+              結晶: {formatNum(gameState.legacyPoints)}
+              <span className="text-emerald-400"> (+{formatNum(legacyGain)})</span>
+            </span>
+          )}
+        </span>
       </div>
 
       {/* ================= メインコンテンツ（1画面完全完結設計） ================= */}
@@ -9580,6 +9697,13 @@ ${activeChObj.rewardText}`}
         {/* ---------- 左カラム：体と能力と、実況・年代記（v0.6） ---------- */}
         <aside className="md:w-72 lg:w-80 shrink-0 bg-slate-900/90 border border-slate-800 p-1.5 flex flex-col gap-1 md:overflow-hidden">
           <div className="shrink-0 space-y-1">
+            {/* v0.7.1: トップバーから移した（Gemini 第5回答 §2-1） */}
+            <div className="bg-slate-950 border border-slate-800 px-2 py-0.5 text-[9px] text-slate-400 font-mono tabular-nums flex flex-wrap gap-x-3">
+              <span>
+                引退の目安 {gameState.maxRetireAge}歳{stage.isDecay ? '（衰え中）' : ''}
+              </span>
+              <span>この人生の最高総合 {formatNum(gameState.peakRatingReached || 0, 1)}</span>
+            </div>
             {/* 🔥 自動ZONEゲージ */}
             <div
               className={`border px-2 py-0.5 text-[9px] tabular-nums ${
@@ -9911,7 +10035,7 @@ ${activeChObj.rewardText}`}
 
           {/* 中央下段：タブ切替パネル */}
           <section className="flex-1 min-h-0 bg-slate-900 border border-slate-800 flex flex-col">
-            <div className="shrink-0 flex border-b border-slate-800 bg-slate-950 text-[10px] font-bold overflow-x-auto">
+            <div className="shrink-0 flex flex-wrap border-b border-slate-800 bg-slate-950 text-[10px] font-bold">
               {[
                 // 目的別の6タブ（v0.6）。id は保存データ互換のため据え置き
                 { id: 'matches', label: '⚽ 試合・戦術' },
@@ -9961,7 +10085,17 @@ ${activeChObj.rewardText}`}
                       </div>
                       <div className="flex items-center justify-between text-[9.5px] font-mono tabular-nums">
                         <span className="text-amber-300 font-bold truncate">
-                          {currentCat.name}（{gameState.clubName || currentCat.clubDefault}）
+                          {currentCat.name}（
+                          {renameTarget === 'club' ? renameEditor : gameState.clubName || currentCat.clubDefault}）
+                          {renameTarget !== 'club' && (
+                            <button
+                              onClick={() => startRename('club')}
+                              title="所属チーム・学校の名前を変える。次の人生で同じところに入ったときもこの名前になる"
+                              className="ml-1 px-1 border border-slate-700 text-slate-400 hover:text-slate-100 text-[8.5px] font-normal cursor-pointer"
+                            >
+                              ✎ 名前を変える
+                            </button>
+                          )}
                         </span>
                         {nextCat ? (
                           <span className="text-slate-300 shrink-0">

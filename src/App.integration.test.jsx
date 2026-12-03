@@ -26,6 +26,7 @@ import {
   readSave,
   startNewCareer
 } from './test-helpers/gameHarness.jsx';
+import { CLUB_NAME_POOLS } from './data/clubNames.js';
 
 beforeEach(() => {
   localStorage.clear();
@@ -122,7 +123,9 @@ describe('進路選択（過去にまったく発火しなかった箇所の回�
     const save = readSave();
     expect(save.careerPath).toBe('jr_local');
     expect(save.categoryId).toBe(1);
-    expect(save.clubName).toBe('蒼空FCジュニア');
+    // v0.7.1: チーム名は周回ごとに架空の候補から選ぶ（src/data/clubNames.js）
+    expect(CLUB_NAME_POOLS.path_jr_local).toContain(save.clubName);
+    expect(save.clubSlot).toBe('path_jr_local');
     expect(save.pendingModal).toBeNull();
 
     const before = save.age * 12 + save.month;
