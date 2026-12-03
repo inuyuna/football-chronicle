@@ -285,7 +285,11 @@ const readDevUnlocked = () => {
 const readSavedSpeed = () => {
   try {
     const v = Number(localStorage.getItem(SPEED_KEY));
-    return [1, 2, 4, 8, TURBO_SPEED].includes(v) ? v : 1;
+    // v0.7.1 で倍速を 2x/4x/8x → 1.5x/2x/3x に変えた（オーナー指示 2026-12-04）。
+    // 旧4x・旧8xの保存値は新しい段に読み替える（旧2xの「2」は新しい2xとして読み、持っていなければ1xに戻る）
+    if (v === 4) return 2;
+    if (v === 8) return 3;
+    return [1, 1.5, 2, 3, TURBO_SPEED].includes(v) ? v : 1;
   } catch {
     return 1;
   }
@@ -2509,24 +2513,24 @@ const UPGRADES_DEF = [
 const LEGACY_UPGRADES_DEF = [
   {
     id: 'speed_2x',
-    name: '【時間操作】倍速思考（2x速度解放）',
+    name: '【時間操作】倍速思考（1.5x速度解放）',
     tag: '時間操作',
     baseCost: 14,
     growth: 1.0,
     maxLv: 1,
-    short: 'ゲーム進行速度「2x」を永久解放！',
-    desc: '前世の記憶により思考と行動の無駄がなくなり、時間を2倍速で進められるようになる。'
+    short: 'ゲーム進行速度「1.5x」を永久解放',
+    desc: '前世の記憶により思考と行動の無駄が少しだけ減り、時間を1.5倍の速さで進められるようになる。'
   },
   {
     id: 'speed_4x',
-    name: '【時間操作】超加速思考（4x速度解放）',
+    name: '【時間操作】超加速思考（2x速度解放）',
     tag: '時間操作',
     requiresId: 'speed_2x',
     baseCost: 42,
     growth: 1.0,
     maxLv: 1,
-    short: '【2x解放後】ゲーム進行速度「4x」を永久解放！',
-    desc: '極限の集中状態により、時間を4倍速で駆け抜けられるようになる（要:倍速思考2x）。'
+    short: '【1.5x解放後】ゲーム進行速度「2x」を永久解放',
+    desc: '集中した状態を長く保てるようになり、時間を2倍の速さで進められる（要: 倍速思考1.5x）。'
   },
   {
     id: 'cap_breaker',
@@ -2699,12 +2703,12 @@ const ASCENSION_UPGRADES_DEF = [
   },
   {
     id: 'speed_8x',
-    name: '【超神速】極限時間加速（8x速度解放）',
+    name: '【超神速】極限時間加速（3x速度解放）',
     baseCost: 45,
     growth: 1.0,
     maxLv: 1,
-    short: 'ゲーム進行速度「8x」を永久解放！（超高速周回）',
-    desc: '神域の集中力により時間の流れを8倍速へ引き上げ、圧倒的テンポで生涯を駆け抜ける。'
+    short: 'ゲーム進行速度「3x」を永久解放',
+    desc: '神域の集中力により、時間を3倍の速さで進められるようになる。'
   },
   {
     id: 'divine_cap_multiplier',
@@ -4220,9 +4224,9 @@ export default function App() {
 
   // 未解放の速度が選択されていたら1xに戻す
   useEffect(() => {
-    if (gameSpeed === 2 && (gameState.legacyUpgrades?.speed_2x || 0) < 1) setGameSpeed(1);
-    if (gameSpeed === 4 && (gameState.legacyUpgrades?.speed_4x || 0) < 1) setGameSpeed(1);
-    if (gameSpeed === 8 && (gameState.ascensionUpgrades?.speed_8x || 0) < 1) setGameSpeed(1);
+    if (gameSpeed === 1.5 && (gameState.legacyUpgrades?.speed_2x || 0) < 1) setGameSpeed(1);
+    if (gameSpeed === 2 && (gameState.legacyUpgrades?.speed_4x || 0) < 1) setGameSpeed(1);
+    if (gameSpeed === 3 && (gameState.ascensionUpgrades?.speed_8x || 0) < 1) setGameSpeed(1);
     if (gameSpeed === TURBO_SPEED && !devUnlocked) setGameSpeed(1);
   }, [gameSpeed, devUnlocked, gameState.legacyUpgrades, gameState.ascensionUpgrades]);
 
@@ -7316,8 +7320,8 @@ export default function App() {
           // 100倍速で1ティックに10回ぶんのトーストが飛ぶと画面が埋まる
           const requested = advanceOneMonth(next, {
             suppressToast: isTurbo && i > 0,
-            // 8倍速以上は試合ごとのログを月のまとめ1行にする（spec5 §2-1-2）
-            compactLog: isTurbo || gameSpeed >= 8
+            // 2倍速以上は試合ごとのログを月のまとめ1行にする（spec5 §2-1-2。倍速の段を変えたので閾値も合わせた）
+            compactLog: isTurbo || gameSpeed >= 2
           });
           if (requested) {
             next.pendingModal = requested;
@@ -8456,8 +8460,8 @@ export default function App() {
         maxAutoSlots: prev.breakthroughs?.smart_auto_all ? 5 : Math.min(5, 1 + memLv + Math.min(4, schedLv))
       };
       addLogMsg(next, `💎【継承強化】「${upg.name}」Lv.${calc.nextLv}を刻んだ！（+${calc.count}Lv）`, 'levelup');
-      if (upg.id === 'speed_2x') pushToast('⏩ 2x倍速解放！', 'ヘッダーから2x速度をいつでも選択できます！', 'sky');
-      if (upg.id === 'speed_4x') pushToast('⏩ 4x超加速解放！', 'ヘッダーから4x速度をいつでも選択できます！', 'amber');
+      if (upg.id === 'speed_2x') pushToast('⏩ 1.5x解放', 'ヘッダーの速度ボタンで1.5xを選べる', 'sky');
+      if (upg.id === 'speed_4x') pushToast('⏩ 2x解放', 'ヘッダーの速度ボタンで2xを選べる', 'amber');
       return next;
     });
   };
@@ -8509,7 +8513,7 @@ export default function App() {
         statCaps: newCaps
       };
       addLogMsg(next, `👑【神域超越強化】「${upg.name}」Lv.${calc.nextLv}を刻んだ！（+${calc.count}Lv）`, 'levelup');
-      if (upg.id === 'speed_8x') pushToast('⚡ 8x極限加速解放！', 'ヘッダーから8x速度を選択できます！', 'amber');
+      if (upg.id === 'speed_8x') pushToast('⚡ 3x解放', 'ヘッダーの速度ボタンで3xを選べる', 'amber');
       return next;
     });
   };
@@ -9382,7 +9386,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen md:h-screen bg-slate-950 text-slate-200 flex flex-col font-sans select-none overflow-x-hidden md:overflow-hidden">
-      {/* ================= ヘッダーバー（2x / 4x / 8x対応） ================= */}
+      {/* ================= ヘッダーバー（1.5x / 2x / 3x対応） ================= */}
       <header className="shrink-0 bg-slate-900 border-b border-slate-800 px-2 py-1 flex items-center justify-between gap-1.5">
         <div className="flex items-center gap-1.5 min-w-0">
           <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 bg-indigo-950 border border-indigo-700 text-indigo-300 shrink-0">
@@ -9435,15 +9439,16 @@ ${activeChObj.rewardText}`}
           </button>
           {[
             { spd: 1, unlocked: true, tip: '1倍速' },
-            // v0.7: まだ買えない速度はボタン自体を出さない（2x=2周目 / 4x=4周目 / 8x=上位転生）
+            // v0.7: まだ買えない速度はボタン自体を出さない（1.5x=2周目 / 2x=4周目 / 3x=上位転生）
+            // v0.7.1: 2x/4x/8x → 1.5x/2x/3x（オーナー指示 2026-12-04）。id は保存互換のため据え置き
             ...(isSpeed2Unlocked || legacyOpen('speed_2x')
-              ? [{ spd: 2, unlocked: isSpeed2Unlocked, tip: 'タイムリープ結晶で「倍速思考(2x)」を購入して解放' }]
+              ? [{ spd: 1.5, unlocked: isSpeed2Unlocked, tip: 'タイムリープ結晶で「倍速思考(1.5x)」を購入して解放' }]
               : []),
             ...(isSpeed4Unlocked || legacyOpen('speed_4x')
-              ? [{ spd: 4, unlocked: isSpeed4Unlocked, tip: '2x解放後、タイムリープ結晶で「超加速思考(4x)」を購入して解放' }]
+              ? [{ spd: 2, unlocked: isSpeed4Unlocked, tip: '1.5x解放後、タイムリープ結晶で「超加速思考(2x)」を購入して解放' }]
               : []),
             ...(isSpeed8Unlocked || ascCount >= 1
-              ? [{ spd: 8, unlocked: isSpeed8Unlocked, tip: '上位転生の聖杯で「極限時間加速(8x)」を購入して解放' }]
+              ? [{ spd: 3, unlocked: isSpeed8Unlocked, tip: '上位転生の聖杯で「極限時間加速(3x)」を購入して解放' }]
               : []),
             // テスト用。?dev=inuyuna を一度踏んだブラウザにだけ出る
             ...(devUnlocked
@@ -11387,11 +11392,6 @@ ${activeChObj.rewardText}`}
                           )}
                         </div>
                       )}
-                      <div className="bg-purple-950/35 border border-purple-700 p-1.5 flex items-center justify-between gap-2">
-                        <div>
-                          <div className="font-bold text-purple-200">
-                            記憶とゲノムを宿して5歳の春へタイムリープ（保有: 💎{formatNum(gameState.legacyPoints)}）
-                          </div>
                       {/* 引退していない人生をここから切り上げられてしまっていた（2周目で押せた。オーナー指摘 2026-12-04）。
                           途中で戻れるのは上の「任意タイムリープ」（8周目＋結晶強化）だけ。ここは引退後だけ出す */}
                       {!gameState.isRetired && (
@@ -11405,6 +11405,11 @@ ${activeChObj.rewardText}`}
                         </div>
                       )}
                       {gameState.isRetired && (
+                      <div className="bg-purple-950/35 border border-purple-700 p-1.5 flex items-center justify-between gap-2">
+                        <div>
+                          <div className="font-bold text-purple-200">
+                            記憶とゲノムを宿して5歳の春へタイムリープ（保有: 💎{formatNum(gameState.legacyPoints)}）
+                          </div>
                           <div className="text-[8.5px] text-purple-300/80">
                             獲得予定: 💎+{formatNum(legacyGain)}（頭の中の知識・趣味・戦術熟練・ゲノムは永続継承）
                           </div>
@@ -11433,12 +11438,12 @@ ${activeChObj.rewardText}`}
                           </div>
                         )}
                       </div>
+                      )}
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-1">
                         {LEGACY_UPGRADES_DEF.filter((u) => legacyOpen(u.id) && (!hideCompleted || (gameState.legacyUpgrades?.[u.id] || 0) < u.maxLv)).map((upg) => {
                           const curLv = gameState.legacyUpgrades?.[upg.id] || 0;
                           const isMax = curLv >= upg.maxLv;
-                      )}
                           const reqMissing = upg.requiresId && (gameState.legacyUpgrades?.[upg.requiresId] || 0) < 1;
                           const calc = calcBulkSingleResource(
                             curLv,
@@ -11486,7 +11491,7 @@ ${activeChObj.rewardText}`}
                                 {isMax
                                   ? '✅ 解放済み'
                                   : reqMissing
-                                    ? '🔒 先に2x倍速思考を購入'
+                                    ? '🔒 先に1.5x倍速思考を購入'
                                     : calc.count > 1
                                       ? `+${calc.count}Lv (💎 ${formatNum(calc.totalCost)})`
                                       : `💎 ${formatNum(singleCost)}`}
@@ -12064,7 +12069,7 @@ ${activeChObj.rewardText}`}
               </div>
 
               <p className="text-[9.5px] text-slate-400">
-                8倍速以上では、試合のログをその月のまとめ1行にしています。
+                2倍速以上では、試合のログをその月のまとめ1行にしています。
               </p>
             </div>
 
