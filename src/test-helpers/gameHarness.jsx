@@ -80,7 +80,8 @@ export async function closeEndingModalIfOpen() {
 
 /** チュートリアルが出ていれば閉じる。開いている間はゲームループが止まる */
 export async function closeTutorialIfOpen() {
-  const tutorial = screen.queryByRole('button', { name: /理解してプレイ開始/ });
+  // v0.6 でボタン文言が変わった。旧文言も残す
+  const tutorial = screen.queryByRole('button', { name: /理解してプレイ開始|閉じてプレイを続ける/ });
   if (tutorial) {
     await act(async () => {
       tutorial.click();
@@ -134,11 +135,13 @@ export async function resolveCareerModalIfOpen(pick) {
  * 進路選択を自動で捌きながら、引退（truck）が出るまで時間を進める。
  * @returns {Promise<boolean>} 引退に到達したら true
  */
-export async function advanceUntilRetirement(maxMonths, pick, onYear) {
+export async function advanceUntilRetirement(maxMonths, pick, onYear, onMonth) {
   for (let i = 0; i < maxMonths; i++) {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1000);
     });
+    // 毎月の記録用（economy.measure.jsx）
+    if (onMonth) onMonth(readSave());
     if (readSave()?.pendingModal?.type === 'truck') return 'retired';
     // エンディングの本文が出ると時間が止まるので、読んだことにして進める
     await closeEndingModalIfOpen();

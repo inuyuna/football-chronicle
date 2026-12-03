@@ -4570,7 +4570,13 @@ export default function App() {
       }
 
       const { effStam, effMent, reps } = getDrillEffectiveStats(s, drill);
-      if (s.stamina < effStam || s.mental < effMent) return false;
+      // 計測用の通算カウンタ（v0.7）。集中力モデルの総枠を、v0.5 の実行回数から引くために数える。
+      // 計算には使わない。src/measure/economy.measure.jsx が読む。
+      if (s.stamina < effStam || s.mental < effMent) {
+        s.drillBlockedCount = (s.drillBlockedCount || 0) + 1;
+        return false;
+      }
+      s.drillRunCount = (s.drillRunCount || 0) + 1;
 
       s.stamina = Number((s.stamina - effStam).toFixed(2));
       s.mental = Number((s.mental - effMent).toFixed(2));
