@@ -28,16 +28,24 @@ function compose(num) {
 
   if (abs < 1e4) return sign + abs.toLocaleString('ja-JP');
 
+  // 最上位の単位と、そのすぐ下の単位までを出す。
+  // v0.7.1 までは「0でない単位を上から2つ」だったので、1兆0000億1111万 が「1兆1111万」と
+  // 飛び石になり、1兆1111億と見間違えた（Gemini 第7回答 §0-1・オーナー「桁がめちゃくちゃ上がったら
+  // 下の単位は表記しなくていい」）。
   const parts = [];
-  for (const u of UNITS) {
-    if (abs < u.v) continue;
-    const q = Math.floor(abs / u.v);
-    parts.push(`${q}${u.label}`);
-    abs -= q * u.v;
-    if (parts.length >= 2) break;
+  const top = UNITS.findIndex((u) => abs >= u.v);
+  const topUnit = UNITS[top];
+  const q = Math.floor(abs / topUnit.v);
+  parts.push(`${q}${topUnit.label}`);
+  abs -= q * topUnit.v;
+  const next = UNITS[top + 1];
+  if (next) {
+    const r = Math.floor(abs / next.v);
+    if (r > 0) parts.push(`${r}${next.label}`);
+  } else if (abs > 0) {
+    // 万の下（1万5000 など）。万のときだけ端数をそのまま付ける
+    parts.push(String(abs));
   }
-  // 万未満の端数（1単位しか出せなかったとき）はそのまま付ける。1万5000 など
-  if (parts.length === 1 && abs > 0) parts.push(String(abs));
   return sign + parts.join('');
 }
 

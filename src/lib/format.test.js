@@ -29,6 +29,13 @@ describe('formatNum', () => {
     expect(formatNum(3.2e20)).toBe('3垓2000京');
   });
 
+  it('最上位の単位とすぐ下の単位までしか出さない（飛び石にしない）', () => {
+    expect(formatNum(1e12 + 1111e4)).toBe('1兆');
+    expect(formatNum(1111111111111)).toBe('1兆1111億');
+    expect(formatNum(1e8 + 5)).toBe('1億');
+    expect(formatNum(10005)).toBe('1万5');
+  });
+
   it('負数は符号を保つ', () => {
     expect(formatNum(-50000)).toBe('-5万');
   });
