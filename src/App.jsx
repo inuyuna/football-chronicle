@@ -8890,7 +8890,8 @@ export default function App() {
           tutorialSeenVersion: workingPrev.tutorialSeenVersion || CURRENT_TUTORIAL_VERSION
         };
       });
-      setBottomTab('matches');
+      // タブは切り替えない（オーナー「タイムリープ後、画面タブが切り替わるのウザい。基本元のタブが
+      // 表示されてるようにして」）。次の人生で見えないタブだったときは、下の tabDefs の確認で試合タブへ戻す
     } else {
       setGameState((prev) => {
         const workingPrev = { ...prev };
@@ -9007,8 +9008,7 @@ export default function App() {
           tutorialSeenVersion: workingPrev.tutorialSeenVersion || CURRENT_TUTORIAL_VERSION
         };
       });
-      setBottomTab('reincarnate');
-      setLeapSubTab('crystal');
+      // タブは切り替えない（同上。v0.7.1 までは「⏳ 転生・試練」の結晶強化へ移っていた）
     }
 
     setCreatorModal((prev) => ({ ...prev, open: false }));
@@ -9552,6 +9552,31 @@ export default function App() {
     );
   };
 
+
+  // 中央のタブ。見えないタブを開いたままにしない（タイムリープで次の人生に移ったときなど）
+  const tabDefs = [
+    // 目的別の6タブ（v0.6）。id は保存データ互換のため据え置き
+    { id: 'matches', label: '⚽ 試合・戦術' },
+    { id: 'upgrades', label: '🏋 育成・装備', show: gameState.unlocks.upgradesTab },
+    {
+      id: 'social',
+      // v0.7: 人脈・経営タブは5周目（師弟継承）から
+      show: canUse('social_tab'),
+      // 未解放の機能名はタブに出さない（docs/GAME_DESIGN.md §21）
+      label: `🤝 人脈${canHobby && gameState.unlocks.upgradesTab ? '・経営' : ''}`
+    },
+    { id: 'genomes', label: `🧬 遺伝子(${totalGenomeCount})`, show: totalGenomeCount > 0 },
+    {
+      id: 'reincarnate',
+      label: `⏳ 転生・試練(+${formatNum(legacyGain)})`,
+      show: gameState.unlocks.reincarnateTab
+    },
+    { id: 'hall', label: '🏆 殿堂・統計' }
+  ].filter((tab) => tab.show !== false);
+  const bottomTabVisible = tabDefs.some((tab) => tab.id === bottomTab);
+  useEffect(() => {
+    if (!bottomTabVisible) setBottomTab('matches');
+  }, [bottomTabVisible]);
 
   // --- 左カラムの能力バー（v0.6）---
   // 器（上限）の位置に縦線を引き、超えた部分は色を変える。
@@ -10156,27 +10181,7 @@ ${activeChObj.rewardText}`}
           {/* 中央下段：タブ切替パネル */}
           <section className="flex-1 min-h-0 bg-slate-900 border border-slate-800 flex flex-col">
             <div className="shrink-0 flex flex-wrap border-b border-slate-800 bg-slate-950 text-[10px] font-bold">
-              {[
-                // 目的別の6タブ（v0.6）。id は保存データ互換のため据え置き
-                { id: 'matches', label: '⚽ 試合・戦術' },
-                { id: 'upgrades', label: '🏋 育成・装備', show: gameState.unlocks.upgradesTab },
-                {
-                  id: 'social',
-                  // v0.7: 人脈・経営タブは5周目（師弟継承）から
-                  show: canUse('social_tab'),
-                  // 未解放の機能名はタブに出さない（docs/GAME_DESIGN.md §21）
-                  label: `🤝 人脈${canHobby && gameState.unlocks.upgradesTab ? '・経営' : ''}`
-                },
-                { id: 'genomes', label: `🧬 遺伝子(${totalGenomeCount})`, show: totalGenomeCount > 0 },
-                {
-                  id: 'reincarnate',
-                  label: `⏳ 転生・試練(+${formatNum(legacyGain)})`,
-                  show: gameState.unlocks.reincarnateTab
-                },
-                { id: 'hall', label: '🏆 殿堂・統計' }
-              ]
-                .filter((t) => t.show !== false)
-                .map((tab) => (
+              {tabDefs.map((tab) => (
                   <button
                     key={tab.id}
                     onClick={() => setBottomTab(tab.id)}
@@ -12861,11 +12866,15 @@ ${activeChObj.rewardText}`}
                     className="w-full bg-slate-900 border border-slate-700 px-2 py-1 text-slate-100 text-[10px] focus:outline-none focus:border-sky-400"
                   >
                     <option value="">決めない（そのとき出会った人）</option>
-                    {Object.values(PARTNER_TYPES).map((pt) => (
-                      <option key={pt.id} value={pt.id}>
-                        {pt.name}（{pt.reqText}）
-                      </option>
-                    ))}
+                    {/* 一度でも出会った人だけ（v0.7.2。オーナー「結婚相手の自動化ネタバレがあるのやめて」）。
+                        v0.7.1 までは、まだ出会っていない人の名前と出会う条件まで並んでいた */}
+                    {Object.values(PARTNER_TYPES)
+                      .filter((pt) => gameState.partnerRecords?.[pt.id] || gameState.qolToggles?.preferredPartner === pt.id)
+                      .map((pt) => (
+                        <option key={pt.id} value={pt.id}>
+                          {pt.name}
+                        </option>
+                      ))}
                   </select>
                 </div>
 
