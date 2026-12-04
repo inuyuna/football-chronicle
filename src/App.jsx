@@ -888,6 +888,7 @@ const ENDINGS_DEF = [
 const CHALLENGES_DEF = [
   {
     id: 'ch_no_gear',
+    bans: ['gear'],
     // 道具なし。買えない分、成長そのものも鈍る
     penalties: { growth: 0.62, cap: 0.85, power: 0.8 },
     code: 'CH1',
@@ -909,6 +910,7 @@ const CHALLENGES_DEF = [
   },
   {
     id: 'ch_lone_wolf',
+    bans: ['social'],
     penalties: { growth: 0.5, cap: 0.72, power: 0.7 },
     code: 'CH3',
     name: '孤高のフットボール求道者',
@@ -940,6 +942,7 @@ const CHALLENGES_DEF = [
   },
   {
     id: 'ch_solo_carry',
+    bans: ['club'],
     penalties: { growth: 0.36, cap: 0.55, power: 0.52 },
     code: 'CH6',
     name: '孤高のワンマンチーム',
@@ -950,6 +953,7 @@ const CHALLENGES_DEF = [
   },
   {
     id: 'ch_no_memory',
+    bans: ['bt'],
     penalties: { growth: 0.3, cap: 0.48, power: 0.45 },
     code: 'CH7',
     name: '記憶封印の純粋挑戦',
@@ -960,6 +964,7 @@ const CHALLENGES_DEF = [
   },
   {
     id: 'ch_ascetic_god',
+    bans: ['gear', 'bt', 'club', 'social'],
     // 最後の縛り。何を積んでも、ここでは1/3しか出ない
     penalties: { growth: 0.24, cap: 0.33, power: 0.33 },
     code: 'CH8',
@@ -970,6 +975,20 @@ const CHALLENGES_DEF = [
     checkGoal: (s) => (s.categoryId || 0) >= 11
   }
 ];
+
+// 縛りで禁止されるもの。gear=道具・自己投資 / bt=ブレイクスルー / club=地元クラブの援護 / social=交流
+// v0.8 で縛りが16種になったので、id の並びを各所に書く代わりに定義側（bans）を見る
+const chBans = (s, kind) => {
+  const id = s?.activeChallenge;
+  if (!id) return false;
+  return Boolean(CHALLENGES_DEF.find((c) => c.id === id)?.bans?.includes(kind));
+};
+// 縛りの数値ペナルティ（growth / cap / power）。1未満の倍率
+const chPenalty = (s, key) => {
+  const id = s?.activeChallenge;
+  if (!id) return 1.0;
+  return CHALLENGES_DEF.find((c) => c.id === id)?.penalties?.[key] ?? 1.0;
+};
 
 // --- 所属カテゴリ（全19段階：100周目神域バランス・円単位報酬） ---
 const CATEGORIES = [
@@ -3099,7 +3118,7 @@ const getActiveSynergies = (s) => {
 // ZONE（フィーバー）の1.6倍は含めない。呼ぶ側で掛ける。
 // v0.7.0 までは simulateAutoMatch の中にあり、勝利給にしか掛かっていなかった。
 const computeMoneyMult = (s) => {
-  const isGearBanned = s.activeChallenge === 'ch_no_gear' || s.activeChallenge === 'ch_ascetic_god';
+  const isGearBanned = chBans(s, 'gear');
   const u = isGearBanned ? {} : s.upgrades || {};
   const hb = s.hobbies || {};
   const g = s.genomes || {};
@@ -3366,8 +3385,7 @@ const computeIndividualStatCaps = (
             : 1.0;
   const divineMult = 1 + (ascensionUpgrades.divine_cap_multiplier || 0) * 0.16;
   // 縛りの数値ペナルティ。定義側（CHALLENGES_DEF[].penalties）に持たせてある
-  const activeChDef = activeChallenge ? CHALLENGES_DEF.find((c) => c.id === activeChallenge) : null;
-  const ch4Penalty = activeChDef?.penalties?.cap ?? 1.0;
+  const ch4Penalty = chPenalty({ activeChallenge }, 'cap');
 
   // 30歳以降は「才能の器」そのものが縮む。
   //
@@ -3520,9 +3538,9 @@ const getDrillEffectiveStats = (s, drill) => {
   const effStam = drill.baseStamCost > 0 ? Math.max(1, Math.round(drill.baseStamCost * stamDiscount)) : 0;
   const effMent = drill.baseMentCost > 0 ? Math.max(1, Math.round(drill.baseMentCost * stamDiscount)) : 0;
 
-  const isBtBanned = s.activeChallenge === 'ch_no_memory' || s.activeChallenge === 'ch_ascetic_god';
-  const isGearBanned = s.activeChallenge === 'ch_no_gear' || s.activeChallenge === 'ch_ascetic_god';
-  const isSoloCarry = s.activeChallenge === 'ch_solo_carry' || s.activeChallenge === 'ch_ascetic_god';
+  const isBtBanned = chBans(s, 'bt');
+  const isGearBanned = chBans(s, 'gear');
+  const isSoloCarry = chBans(s, 'club');
 
   const reps = !isBtBanned && s.breakthroughs?.batch_5x_train ? 5 : 1;
   const stage = getCareerStageInfo(s.age, s.maxRetireAge);
@@ -3571,9 +3589,7 @@ const getDrillEffectiveStats = (s, drill) => {
   // 要素を全部揃えたときの指数爆発を抑える（src/lib/softcap.js）。
   // 実挙動側（executeDrillInternal）と必ず同じ式にすること。
   const chGrowthPenaltyUi =
-    (s.activeChallenge
-      ? CHALLENGES_DEF.find((c) => c.id === s.activeChallenge)?.penalties?.growth
-      : null) ?? 1.0;
+    chPenalty(s, 'growth');
   const globalMult =
     softcap(rawGlobalMult, GROWTH_SOFTCAP.threshold, GROWTH_SOFTCAP.strength) *
     legacyHoardMult(s.legacyPoints) *
@@ -3974,8 +3990,8 @@ export default function App() {
         ...(persistentPerks.euroMastery || {})
       };
 
-      const isGearBanned = activeChallenge === 'ch_no_gear' || activeChallenge === 'ch_ascetic_god';
-      const isBtBanned = activeChallenge === 'ch_no_memory' || activeChallenge === 'ch_ascetic_god';
+      const isGearBanned = chBans({ activeChallenge }, 'gear');
+      const isBtBanned = chBans({ activeChallenge }, 'bt');
       const initUpgrades = isGearBanned ? {} : carriedUpgrades ? { ...carriedUpgrades } : {};
 
       const retainedHobbies = { ...(persistentPerks.retainedHobbies || {}) };
@@ -5003,7 +5019,7 @@ export default function App() {
       s.stamina = Number((s.stamina - effStam).toFixed(2));
       s.mental = Number((s.mental - effMent).toFixed(2));
 
-      const isGearBanned = s.activeChallenge === 'ch_no_gear' || s.activeChallenge === 'ch_ascetic_god';
+      const isGearBanned = chBans(s, 'gear');
       const u = isGearBanned ? {} : s.upgrades || {};
       const g = s.genomes || {};
       const critChance = Math.min(
@@ -5026,7 +5042,7 @@ export default function App() {
       const syns = getActiveSynergies(s);
       const traits = s.equippedTraits || [];
       const pObj = s.life?.married ? PARTNER_TYPES[s.life.partnerType] : null;
-      const isSoloCarry = s.activeChallenge === 'ch_solo_carry' || s.activeChallenge === 'ch_ascetic_god';
+      const isSoloCarry = chBans(s, 'club');
       const turfLv = isSoloCarry ? 0 : s.clubFacilities?.fac_turf || 0;
       const protegeObj = s.protege?.archetypeId ? PROTEGE_ARCHETYPES[s.protege.archetypeId] : null;
       const protegeBondLv = s.protege?.bondLv || 0;
@@ -5067,9 +5083,7 @@ export default function App() {
       // 要素を全部揃えたときの指数爆発を抑える（src/lib/softcap.js）。
       // UI予測側（getDrillEffectiveStats）と必ず同じ式にすること。
       const chGrowthPenalty =
-        (s.activeChallenge
-          ? CHALLENGES_DEF.find((c) => c.id === s.activeChallenge)?.penalties?.growth
-          : null) ?? 1.0;
+        chPenalty(s, 'growth');
       const mult =
         softcap(rawMult, GROWTH_SOFTCAP.threshold, GROWTH_SOFTCAP.strength) *
         legacyHoardMult(s.legacyPoints) *
@@ -5305,7 +5319,7 @@ export default function App() {
       // 1試合あたりの係数（src/data/seasonCalendar.js）。
       // 過密日程は v0.6 まで「試合が毎月になる」効果だった。試合数は日程で決まるようになったので、
       // 1試合から得るものを2倍にする形で同じ意味を残す。
-      const isBtBannedHere = s.activeChallenge === 'ch_no_memory' || s.activeChallenge === 'ch_ascetic_god';
+      const isBtBannedHere = chBans(s, 'bt');
       const denseMult = !isBtBannedHere && s.breakthroughs?.dense_schedule ? 2 : 1;
       // 勝利給は年俸の1%（src/data/seasonCalendar.js matchBonus）。学生年代は0（月のお小遣いだけ。本人指示 2026-12-04）。
       // 過密日程の2倍・ZONEの1.6倍は勝利給に掛けない（v0.7.1）。掛けると勝利給が年俸と同じ額まで膨らんだ。
@@ -5321,7 +5335,7 @@ export default function App() {
       const syns = getActiveSynergies(s);
       const traits = s.equippedTraits || [];
       const tStyle = TACTICAL_STYLES[s.tacticalStyle] || TACTICAL_STYLES.balanced;
-      const isGearBanned = s.activeChallenge === 'ch_no_gear' || s.activeChallenge === 'ch_ascetic_god';
+      const isGearBanned = chBans(s, 'gear');
       const u = isGearBanned ? {} : s.upgrades || {};
       const hb = s.hobbies || {};
       const pObj = s.life?.married ? PARTNER_TYPES[s.life.partnerType] : null;
@@ -5330,7 +5344,7 @@ export default function App() {
       const streakOppScale = 1 + Math.min(0.65, (s.winStreak || 0) * 0.04);
       const rating = getTotalRating(s);
 
-      const isSoloCarry = s.activeChallenge === 'ch_solo_carry' || s.activeChallenge === 'ch_ascetic_god';
+      const isSoloCarry = chBans(s, 'club');
       const mates = isSoloCarry ? {} : s.clubMates || {};
       const mateGk = mates.mate_gk || 1;
       const mateCb = mates.mate_cb || 1;
@@ -5415,9 +5429,7 @@ export default function App() {
 
       // 30個以上の倍率を素直に掛けると指数で爆発する（src/lib/softcap.js）
       const chPowerPenalty =
-        (s.activeChallenge
-          ? CHALLENGES_DEF.find((c) => c.id === s.activeChallenge)?.penalties?.power
-          : null) ?? 1.0;
+        chPenalty(s, 'power');
       const globalPowerMult =
         softcap(rawGlobalPowerMult, POWER_SOFTCAP.threshold, POWER_SOFTCAP.strength) *
         legacyHoardMult(s.legacyPoints) *
@@ -6196,7 +6208,7 @@ export default function App() {
         newState.zoneFeverMonths = Math.max(0, newState.zoneFeverMonths - 1);
       }
 
-      const isSoloCarry = newState.activeChallenge === 'ch_solo_carry' || newState.activeChallenge === 'ch_ascetic_god';
+      const isSoloCarry = chBans(newState, 'club');
       const stadiumLv = isSoloCarry ? 0 : newState.clubFacilities?.fac_stadium || 0;
       const sigBrandLv = newState.brandProjects?.sig_brand || 0;
       const prophecyLv = newState.prophecyLv || 0;
@@ -6389,7 +6401,7 @@ export default function App() {
       }
 
       // 自然回復
-      const isGearBanned = newState.activeChallenge === 'ch_no_gear' || newState.activeChallenge === 'ch_ascetic_god';
+      const isGearBanned = chBans(newState, 'gear');
       const u = isGearBanned ? {} : newState.upgrades || {};
       const g = newState.genomes || {};
       const fused = newState.fusedGenomes || [];
@@ -6475,8 +6487,7 @@ export default function App() {
       // QoL自動化⓪b：覚醒の代理人（永続ブレイクスルーを自動購入）
       if (
         (newState.ascensionUpgrades?.divine_breakthrough_agent || 0) >= 1 &&
-        newState.activeChallenge !== 'ch_no_memory' &&
-        newState.activeChallenge !== 'ch_ascetic_god'
+        !chBans(newState, 'bt')
       ) {
         for (const bt of BREAKTHROUGHS_DEF) {
           if (newState.breakthroughs?.[bt.id]) continue;
@@ -6507,7 +6518,7 @@ export default function App() {
       // 資金を使い切らないよう、どれも 1.5倍の余裕を見てから買う。
       if ((newState.ascensionUpgrades?.divine_business_agent || 0) >= 1) {
         const soloBan =
-          newState.activeChallenge === 'ch_solo_carry' || newState.activeChallenge === 'ch_ascetic_god';
+          chBans(newState, 'club');
         let bizGuard = 0;
         let bizBought = true;
         while (bizBought && bizGuard < 400) {
@@ -6684,7 +6695,7 @@ export default function App() {
       // タイムリープの文脈とも合う。同じ相手と同じ出会い方をするのが何度目にもなれば、
       // どう接すればどうなるかは体が覚えている。
       const secLv = newState.legacyUpgrades?.auto_social_secretary || 0;
-      const isSocialBanned = newState.activeChallenge === 'ch_lone_wolf' || newState.activeChallenge === 'ch_ascetic_god';
+      const isSocialBanned = chBans(newState, 'social');
       // 交流の自動消化。既定はオフ。
       //
       // 本人の報告（2026-12-03）:
@@ -7443,7 +7454,7 @@ export default function App() {
 
       // AUTO練習実行
       if (newState.unlocks.autoFeature && newState.autoActions.length > 0) {
-        const isBtBanned = newState.activeChallenge === 'ch_no_memory' || newState.activeChallenge === 'ch_ascetic_god';
+        const isBtBanned = chBans(newState, 'bt');
         if (!isBtBanned && (newState.legacyUpgrades?.auto_drill_switcher || 0) >= 1) {
           newState.autoActions = computeOptimalAutoList(newState);
         }
@@ -7730,7 +7741,7 @@ export default function App() {
   // --- 道具・自己投資アップグレード購入（1x / 10x / MAX統一） ---
   const buyUpgrade = (upg) => {
     setGameState((prev) => {
-      if (prev.activeChallenge === 'ch_no_gear' || prev.activeChallenge === 'ch_ascetic_god') return prev;
+      if (chBans(prev, 'gear')) return prev;
       const curLv = prev.upgrades?.[upg.id] || 0;
       const maxLv = upg.maxLv || 99;
       if (curLv >= maxLv) return prev;
@@ -7782,7 +7793,7 @@ export default function App() {
   // --- 永続ブレイクスルー購入 ---
   const buyBreakthrough = (bt) => {
     setGameState((prev) => {
-      if (prev.activeChallenge === 'ch_no_memory' || prev.activeChallenge === 'ch_ascetic_god') return prev;
+      if (chBans(prev, 'bt')) return prev;
       if (prev.breakthroughs?.[bt.id]) return prev;
       if (prev.money < bt.costMoney || prev.tactics < bt.costTactics) return prev;
 
@@ -7822,7 +7833,7 @@ export default function App() {
   // --- 趣味アップグレード購入（1x / 10x / MAX統一・記憶永続） ---
   const buyHobby = (hb) => {
     setGameState((prev) => {
-      if (prev.activeChallenge === 'ch_lone_wolf' || prev.activeChallenge === 'ch_ascetic_god') return prev;
+      if (chBans(prev, 'social')) return prev;
       const curLv = prev.hobbies?.[hb.id] || 0;
       const maxLv = hb.maxLv || 5;
       if (curLv >= maxLv) return prev;
@@ -7955,7 +7966,7 @@ export default function App() {
   // --- 青空FC同僚・施設・クラブ昇格運営（1x / 10x / MAX統一） ---
   const investClubMate = (mate) => {
     setGameState((prev) => {
-      if (prev.activeChallenge === 'ch_solo_carry' || prev.activeChallenge === 'ch_ascetic_god') return prev;
+      if (chBans(prev, 'club')) return prev;
       const curLv = prev.clubMates?.[mate.id] || 1;
       if (curLv >= mate.maxLv) return prev;
 
@@ -7986,7 +7997,7 @@ export default function App() {
 
   const investClubFacility = (fac) => {
     setGameState((prev) => {
-      if (prev.activeChallenge === 'ch_solo_carry' || prev.activeChallenge === 'ch_ascetic_god') return prev;
+      if (chBans(prev, 'club')) return prev;
       const curLv = prev.clubFacilities?.[fac.id] || 0;
       if (curLv >= fac.maxLv) return prev;
 
@@ -8017,7 +8028,7 @@ export default function App() {
 
   const upgradeLocalClubTier = () => {
     setGameState((prev) => {
-      if (prev.activeChallenge === 'ch_solo_carry' || prev.activeChallenge === 'ch_ascetic_god') return prev;
+      if (chBans(prev, 'club')) return prev;
       const curLv = prev.localClubLv || 1;
       // 自分が到達したカテゴリで、上げられる上限が決まる
       let maxLv = 1;
@@ -8255,7 +8266,7 @@ export default function App() {
   // --- 特別アクション：恩師コーチ個別指導 ---
   const doCoachLesson = () => {
     setGameState((prev) => {
-      if (prev.activeChallenge === 'ch_lone_wolf' || prev.activeChallenge === 'ch_ascetic_god') return prev;
+      if (chBans(prev, 'social')) return prev;
       if (prev.tactics < 25 || prev.mental < 8) return prev;
       const nextTrust = (prev.relations?.coachTrust || 1) + 1;
       const next = {
@@ -8284,7 +8295,7 @@ export default function App() {
   // --- 特別アクション：同僚と紅白戦＆飯会 ---
   const doTeamDinner = () => {
     setGameState((prev) => {
-      if (prev.activeChallenge === 'ch_lone_wolf' || prev.activeChallenge === 'ch_ascetic_god') return prev;
+      if (chBans(prev, 'social')) return prev;
       if (prev.money < 4000 || prev.stamina < 8) return prev;
       const nextChem = (prev.relations?.teamChem || 1) + 1;
       const next = {
@@ -8320,7 +8331,7 @@ export default function App() {
   const doRomanceEvent = (typeId = null) => {
     setGameState((prev) => {
       if (prev.age < 15 || prev.life.married) return prev;
-      if (prev.activeChallenge === 'ch_lone_wolf' || prev.activeChallenge === 'ch_ascetic_god') {
+      if (chBans(prev, 'social')) {
         return prev;
       }
       // 月1回まで。連打で終わらせられる要素にしない
@@ -8429,7 +8440,7 @@ export default function App() {
     setGameState((prev) => {
       if (prev.age < 16 || prev.mental < 12) return prev;
       if ((prev.categoryId || 0) < MEDIA_MIN_CAT) return prev;
-      if (prev.activeChallenge === 'ch_lone_wolf' || prev.activeChallenge === 'ch_ascetic_god') {
+      if (chBans(prev, 'social')) {
         return prev;
       }
       const gainFans = Math.round(15 + CATEGORIES[prev.categoryId].fanGain * 1.6);
@@ -9731,12 +9742,12 @@ export default function App() {
   const canBrand = canUse('brand');
   // 旧名。段階的に個別フラグへ置き換えていく
   const isNextGenUnlocked = canGear;
-  const isGearDisabledByCh = gameState.activeChallenge === 'ch_no_gear' || gameState.activeChallenge === 'ch_ascetic_god';
-  const isBtDisabledByCh = gameState.activeChallenge === 'ch_no_memory' || gameState.activeChallenge === 'ch_ascetic_god';
+  const isGearDisabledByCh = chBans(gameState, 'gear');
+  const isBtDisabledByCh = chBans(gameState, 'bt');
   const isSocialDisabledByCh =
-    gameState.activeChallenge === 'ch_lone_wolf' || gameState.activeChallenge === 'ch_ascetic_god';
+    chBans(gameState, 'social');
   const isSoloDisabledByCh =
-    gameState.activeChallenge === 'ch_solo_carry' || gameState.activeChallenge === 'ch_ascetic_god';
+    chBans(gameState, 'club');
 
   const activeBaseGenomes = BASE_GENOME_DEF.filter(
     (d) =>
