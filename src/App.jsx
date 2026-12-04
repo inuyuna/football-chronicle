@@ -1485,6 +1485,15 @@ const LOCAL_CLUB_FACILITIES = [
 ];
 
 // --- ベースゲノム定義（100周目バランスへ倍率調整＆7歳ジュニア進路3種＋子ども才能別ゲノム追加） ---
+// ゲノムの Lv と、その Lv に必要な値。step（一定間隔）か thresholds（Lvごとの累計値。v0.8 の神話ゲノム）
+const genomeLvFromVal = (def, val) =>
+  def.thresholds ? def.thresholds.filter((t) => val >= t).length : Math.floor(val / def.step);
+const genomeTargetAt = (def, lv) => {
+  if (lv <= 0) return 0;
+  if (def.thresholds) return def.thresholds[Math.min(lv, def.thresholds.length) - 1];
+  return lv * def.step;
+};
+
 const BASE_GENOME_DEF = [
   // ===== リーグ専用ゲノム =====
   //
@@ -1589,78 +1598,81 @@ const BASE_GENOME_DEF = [
   // 前線に固定する圧力を作らないよう、得点・アシスト・守備・出場・
   // 練習量・現役年数に同じ重さで置いてある。
   // step が巨大なので、Lv1 を取るだけでも何十周ぶんの積み上げが要る。
+  // v0.8: 最大Lv5・Lvごとに1桁ずつ上がる階段に作り直した（Gemini 第7回答 §3-6）。
+  // オーナー「エンドコンテンツゲノムが途方もなさすぎる。5レベルで、1レベルあがるごとにガツンと桁が上がっていくみたいなのは？」
+  // 効果は v0.7 の Lv10 の強さを Lv5 で出す（1Lvあたり2倍）。thresholds は各Lvに必要な累計値
   {
     id: 'myth_scorer_dna',
-    name: '【神話】10万ゴールの伝説',
-    maxLv: 10,
-    condition: '通算ゴール数（10万ごと）',
-    effectDesc: (lv) => `決定戦力 +${lv * 6}% / 全上限 +${lv * 12}`,
+    name: '【神話】得点の伝説',
+    maxLv: 5,
+    condition: '通算ゴール数（1,000 → 1万 → 10万 → 100万 → 1,000万）',
+    effectDesc: (lv) => `決定戦力 +${lv * 12}% / 全上限 +${lv * 24}`,
     getStatVal: (s) => s.totalCareerGoals || 0,
-    step: 100000
+    thresholds: [1000, 10000, 100000, 1000000, 10000000]
   },
   {
     id: 'myth_creator_dna',
-    name: '【神話】10万アシストの設計者',
-    maxLv: 10,
-    condition: '通算アシスト数（10万ごと）',
-    effectDesc: (lv) => `戦術眼成長 +${lv * 6}% / 全上限 +${lv * 12}`,
+    name: '【神話】司令塔の設計図',
+    maxLv: 5,
+    condition: '通算アシスト数（1,000 → 1万 → 10万 → 100万 → 1,000万）',
+    effectDesc: (lv) => `戦術眼成長 +${lv * 12}% / 全上限 +${lv * 24}`,
     getStatVal: (s) => s.totalCareerAssists || 0,
-    step: 100000
+    thresholds: [1000, 10000, 100000, 1000000, 10000000]
   },
   {
     id: 'myth_winner_dna',
-    name: '【神話】100万勝の王',
-    maxLv: 10,
-    condition: '通算勝利数（100万ごと）',
-    effectDesc: (lv) => `全試合戦力 +${lv * 5}% / 全上限 +${lv * 15}`,
+    name: '【神話】常勝の王',
+    maxLv: 5,
+    condition: '通算勝利数（500 → 5,000 → 5万 → 50万 → 500万）',
+    effectDesc: (lv) => `全試合戦力 +${lv * 10}% / 全上限 +${lv * 30}`,
     getStatVal: (s) => s.careerWins || 0,
-    step: 1000000
+    thresholds: [500, 5000, 50000, 500000, 5000000]
   },
   {
     id: 'myth_ironwall_dna',
-    name: '【神話】50万試合の壁',
-    maxLv: 10,
-    condition: 'CB・GK・SBでの通算出場（50万ごと）',
-    effectDesc: (lv) => `守備戦力 +${lv * 7}% / 体力上限 +${lv * 40}`,
+    name: '【神話】守護の壁',
+    maxLv: 5,
+    condition: 'CB・GK・SBでの通算出場（500 → 5,000 → 5万 → 50万 → 500万）',
+    effectDesc: (lv) => `守備戦力 +${lv * 14}%`,
     getStatVal: (s) => s.careerDefMatches || 0,
-    step: 500000
+    thresholds: [500, 5000, 50000, 500000, 5000000]
   },
   {
     id: 'myth_ever_dna',
-    name: '【神話】1億試合の記録',
-    maxLv: 10,
-    condition: '通算出場試合数（1億ごと）',
-    effectDesc: (lv) => `全能力成長 +${lv * 4}% / 全上限 +${lv * 20}`,
+    name: '【神話】鉄人の記録',
+    maxLv: 5,
+    condition: '通算出場試合数（1,000 → 1万 → 10万 → 100万 → 1,000万）',
+    effectDesc: (lv) => `全能力成長 +${lv * 8}% / 全上限 +${lv * 40}`,
     getStatVal: (s) => s.careerTotalMatches || 0,
-    step: 100000000
+    thresholds: [1000, 10000, 100000, 1000000, 10000000]
   },
   {
     id: 'myth_grind_dna',
-    name: '【神話】1億回の反復',
-    maxLv: 10,
-    condition: '全練習の累計回数（1億ごと）',
-    effectDesc: (lv) => `全能力成長 +${lv * 5}% / 閃き +${lv * 0.4}%`,
+    name: '【神話】反復の求道者',
+    maxLv: 5,
+    condition: '全練習の累計回数（1万 → 10万 → 100万 → 1,000万 → 1億）',
+    effectDesc: (lv) => `全能力成長 +${lv * 10}% / 閃き +${(lv * 0.8).toFixed(1)}%`,
     getStatVal: (s) =>
       Object.values(s.careerDrillCounts || {}).reduce((a, b) => a + (b || 0), 0),
-    step: 100000000
+    thresholds: [10000, 100000, 1000000, 10000000, 100000000]
   },
   {
     id: 'myth_eternal_dna',
-    name: '【神話】1万年の現役',
-    maxLv: 10,
-    condition: '35歳以降の現役月数（12万ヶ月ごと）',
-    effectDesc: (lv) => `衰え -${lv * 4}% / 引退寿命 +${lv * 3}歳`,
+    name: '【神話】不老の現役',
+    maxLv: 5,
+    condition: '35歳以降の現役月数（120 → 600 → 3,000 → 1.5万 → 6万ヶ月）',
+    effectDesc: (lv) => `衰え -${lv * 8}% / 引退寿命 +${lv * 6}歳`,
     getStatVal: (s) => s.careerVeteranMonths || 0,
-    step: 120000
+    thresholds: [120, 600, 3000, 15000, 60000]
   },
   {
     id: 'myth_mentor_dna',
-    name: '【神話】1万人の師',
-    maxLv: 10,
-    condition: '師弟特訓の累計（1万ごと）',
-    effectDesc: (lv) => `全上限 +${lv * 10} / 確信 +${lv * 5}%`,
+    name: '【神話】師の系譜',
+    maxLv: 5,
+    condition: '師弟特訓の累計（100 → 1,000 → 5,000 → 2万 → 10万）',
+    effectDesc: (lv) => `全上限 +${lv * 20} / 確信 +${lv * 10}%`,
     getStatVal: (s) => s.careerProtegeExp || 0,
-    step: 10000
+    thresholds: [100, 1000, 5000, 20000, 100000]
   },
   // ===== ひとつの能力を突き詰めた証 =====
   //
@@ -3274,11 +3286,11 @@ const computeIndividualStatCaps = (
 
   // 桁違いのゲノムによる上限ボーナス
   const mythCapBonus =
-    (genomes.myth_scorer_dna || 0) * 12 +
-    (genomes.myth_creator_dna || 0) * 12 +
-    (genomes.myth_winner_dna || 0) * 15 +
-    (genomes.myth_ever_dna || 0) * 20 +
-    (genomes.myth_mentor_dna || 0) * 10;
+    (genomes.myth_scorer_dna || 0) * 24 +
+    (genomes.myth_creator_dna || 0) * 24 +
+    (genomes.myth_winner_dna || 0) * 30 +
+    (genomes.myth_ever_dna || 0) * 40 +
+    (genomes.myth_mentor_dna || 0) * 20;
 
   const achBonus =
     (achievements.includes('youth_elite') ? 2 : 0) +
@@ -3352,7 +3364,7 @@ const computeIndividualStatCaps = (
     0.12,
     (secretGenomes.includes('secret_veteran_iron') ? 0.6 : 1.0) *
       Math.max(0.3, 1 - (genomes.king_eternal_dna || 0) * 0.1) *
-      Math.max(0.3, 1 - (genomes.myth_eternal_dna || 0) * 0.04) *
+      Math.max(0.3, 1 - (genomes.myth_eternal_dna || 0) * 0.08) *
       (fusedGenomes.includes('fused_eternal_king') ? 0.45 : 1.0) *
       (unlockedEndings.includes('ed_eternal_50') ? 0.75 : 1.0) *
       (completedChallenges.includes('ch_twilight_32') ? 0.6 : 1.0)
@@ -3506,8 +3518,8 @@ const getDrillEffectiveStats = (s, drill) => {
     (1 + memLv * 0.11) *
     (1 + (s.ascensionUpgrades?.divine_growth_overdrive || 0) * 0.25) *
     cosmicProtegeMult *
-    (1 + (g.myth_ever_dna || 0) * 0.04) *
-    (1 + (g.myth_grind_dna || 0) * 0.05) *
+    (1 + (g.myth_ever_dna || 0) * 0.08) *
+    (1 + (g.myth_grind_dna || 0) * 0.1) *
     (1 + (g.balanced_body_dna || 0) * 0.02) *
     (1 + (g.allrounder_dna || 0) * 0.015) *
     (1 + (g.romance_bond_dna || 0) * 0.02) *
@@ -3585,7 +3597,7 @@ const getDrillEffectiveStats = (s, drill) => {
       (1 + (u.tactics_note || 0) * 0.08) *
       (1 + (hb.chess || 0) * 0.05) *
       (1 + (g.maestro_dna || 0) * 0.025) *
-      (1 + (g.myth_creator_dna || 0) * 0.06) *
+      (1 + (g.myth_creator_dna || 0) * 0.12) *
       (1 + (g.league_italy_dna || 0) * 0.03) *
       (1 + (g.league_dutch_dna || 0) * 0.05) *
       (1 + (g.university_iq_dna || 0) * 0.035) *
@@ -4016,7 +4028,7 @@ export default function App() {
         ironBodyLv * 2.0 +
         (secretGenomes.includes('secret_veteran_iron') ? 2 : 0) +
         (genomes.king_eternal_dna || 0) * 0.6 +
-        (genomes.myth_eternal_dna || 0) * 3 +
+        (genomes.myth_eternal_dna || 0) * 6 +
         (fusedGenomes.includes('fused_eternal_king') ? 2 : 0) +
         (completedChallenges.includes('ch_twilight_32') ? 3 : 0);
 
@@ -4300,6 +4312,14 @@ export default function App() {
         ((parsed.totalGenerations || parsed.generation || 1) >= 15 || bodyDnaCount >= 2)
       ) {
         parsed.legacyUpgrades = { ...(parsed.legacyUpgrades || {}), height_control: 1 };
+      }
+      // v0.8: 神話ゲノムの最大Lvを10→5にした（1Lvあたりの効果は2倍）。それ以上のLvは5に揃える
+      if (parsed.genomes) {
+        const g2 = { ...parsed.genomes };
+        for (const id of Object.keys(g2)) {
+          if (id.startsWith('myth_') && g2[id] > 5) g2[id] = 5;
+        }
+        parsed.genomes = g2;
       }
       const base = createInitialState(
         parsed.generation || 1,
@@ -4789,7 +4809,7 @@ export default function App() {
       for (const def of BASE_GENOME_DEF) {
         const val = def.getStatVal(s);
         const effMaxLv = def.isPathGenome ? def.maxLv * pathLvMult : def.maxLv;
-        const targetLv = Math.min(effMaxLv, Math.floor(val / def.step));
+        const targetLv = Math.min(effMaxLv, genomeLvFromVal(def, val));
         const curLv = s.genomes[def.id] || 0;
         if (targetLv > curLv) {
           s.genomes[def.id] = targetLv;
@@ -4968,7 +4988,7 @@ export default function App() {
         0.025 +
           (u.tactics_note || 0) * 0.004 +
           (g.dribbler_dna || 0) * 0.006 +
-          (g.myth_grind_dna || 0) * 0.004 +
+          (g.myth_grind_dna || 0) * 0.008 +
           (g.league_brazil_dna || 0) * 0.005 +
           (s.endlessInvest?.endless_ai || 0) * 0.003
       );
@@ -4993,8 +5013,8 @@ export default function App() {
         (1 + memLv * 0.11) *
         (1 + (s.ascensionUpgrades?.divine_growth_overdrive || 0) * 0.25) *
         cosmicProtegeMult *
-        (1 + (g.myth_ever_dna || 0) * 0.04) *
-        (1 + (g.myth_grind_dna || 0) * 0.05) *
+        (1 + (g.myth_ever_dna || 0) * 0.08) *
+        (1 + (g.myth_grind_dna || 0) * 0.1) *
         (1 + (g.balanced_body_dna || 0) * 0.02) *
         (1 + (g.allrounder_dna || 0) * 0.015) *
         (1 + (g.romance_bond_dna || 0) * 0.02) *
@@ -5070,7 +5090,7 @@ export default function App() {
         (1 + (u.tactics_note || 0) * 0.08) *
         (1 + (hb.chess || 0) * 0.05) *
         (1 + (g.maestro_dna || 0) * 0.025) *
-        (1 + (g.myth_creator_dna || 0) * 0.06) *
+        (1 + (g.myth_creator_dna || 0) * 0.12) *
         (1 + (g.league_italy_dna || 0) * 0.03) *
         (1 + (g.league_dutch_dna || 0) * 0.05) *
         (1 + (g.university_iq_dna || 0) * 0.035) *
@@ -5134,7 +5154,7 @@ export default function App() {
         const tStyle = TACTICAL_STYLES[s.tacticalStyle] || TACTICAL_STYLES.balanced;
         const ptMult =
           (1 + (s.legacyUpgrades?.sharp_mind || 0) * 0.14) *
-          (1 + (g.myth_mentor_dna || 0) * 0.05) *
+          (1 + (g.myth_mentor_dna || 0) * 0.1) *
           (1 + (g.league_spain_dna || 0) * 0.04) *
           (1 + (u.tactics_note || 0) * 0.1) *
           (1 + (hb.chess || 0) * 0.07) *
@@ -5332,7 +5352,7 @@ export default function App() {
       const rawGlobalPowerMult =
         (1 + (g.iron_will_dna || 0) * 0.02) *
         (1 + (g.allrounder_dna || 0) * 0.02) *
-        (1 + (g.myth_winner_dna || 0) * 0.05) *
+        (1 + (g.myth_winner_dna || 0) * 0.1) *
         (1 + (g.mono_master_dna || 0) * 0.04) *
         (1 + (g.league_turkey_dna || 0) * 0.03) *
         (1 + (g.total_player_dna || 0) * 0.015) *
@@ -5403,7 +5423,7 @@ export default function App() {
         (s.stats.sht * 0.65 + s.stats.tec * 0.35) *
         tStyle.shootMult *
         (1 + (g.striker_dna || 0) * 0.025) *
-        (1 + (g.myth_scorer_dna || 0) * 0.06) *
+        (1 + (g.myth_scorer_dna || 0) * 0.12) *
         (1 + (g.league_portugal_dna || 0) * 0.03) *
         (euroEff.shoot || 1.0) *
         (1 + (g.giant_body_dna || 0) * 0.03) *
@@ -5444,7 +5464,7 @@ export default function App() {
         (s.stats.phy * 0.65 + s.stats.iq * 0.35) *
         tStyle.defMult *
         (1 + (g.fortress_dna || 0) * 0.03) *
-        (1 + (g.myth_ironwall_dna || 0) * 0.07) *
+        (1 + (g.myth_ironwall_dna || 0) * 0.14) *
         (1 + (g.league_italy_dna || 0) * 0.035) *
         (1 + (g.team_synergy_dna || 0) * 0.03) *
         (1 + (mateGk - 1) * 0.028 + (mateCb - 1) * 0.025) *
@@ -9703,8 +9723,8 @@ export default function App() {
       const curLv = gameState.genomes?.[def.id] || 0;
       const val = def.getStatVal(gameState);
       const isMax = !def.isPathGenome && curLv >= def.maxLv;
-      const nextTarget = (curLv + 1) * def.step;
-      const prevBase = curLv * def.step;
+      const nextTarget = genomeTargetAt(def, curLv + 1);
+      const prevBase = genomeTargetAt(def, curLv);
       const pct = isMax
         ? 100
         : Math.min(99.9, Math.max(0, ((val - prevBase) / Math.max(1, nextTarget - prevBase)) * 100));
@@ -11631,8 +11651,8 @@ ${activeChObj.rewardText}`}
                         const curLv = gameState.genomes?.[def.id] || 0;
                         const val = def.getStatVal(gameState);
                         const isMax = !def.isPathGenome && curLv >= def.maxLv;
-                        const nextTarget = (curLv + 1) * def.step;
-                        const prevBase = curLv * def.step;
+                        const nextTarget = genomeTargetAt(def, curLv + 1);
+                        const prevBase = genomeTargetAt(def, curLv);
                         const pct = isMax
                           ? 100
                           : Math.min(100, Math.max(0, ((val - prevBase) / Math.max(1, nextTarget - prevBase)) * 100));
