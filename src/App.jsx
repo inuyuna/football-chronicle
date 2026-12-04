@@ -13491,7 +13491,7 @@ ${activeChObj.rewardText}`}
             </div>
 
             {careerChoiceModal.memory && (
-              <div className="text-[10px] leading-relaxed text-indigo-100/90 bg-slate-950 border border-indigo-900/60 p-2 whitespace-pre-line max-h-40 overflow-y-auto">
+              <div className="text-left text-[10px] leading-relaxed text-indigo-100/90 bg-slate-950 border border-indigo-900/60 p-2 whitespace-pre-line max-h-40 overflow-y-auto">
                 {careerChoiceModal.memory}
               </div>
             )}
