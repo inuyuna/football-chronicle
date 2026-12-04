@@ -38,6 +38,13 @@ import {
   reachedMilestone
 } from './data/romanceEvents.js';
 import { ENDING_FLAVOR, ascensionFlavor, timeLeapFlavor } from './data/flavorText.js';
+import {
+  pwCareerText,
+  pwEuroText,
+  pwMarriageText,
+  pwRetireText,
+  recordParallelWorld
+} from './data/parallelWorld.js';
 import { CLUB_NAME_MAX_LEN, pickClubName } from './data/clubNames.js';
 import {
   DEFAULT_HOME_CLUB_NAME,
@@ -184,13 +191,16 @@ const mentalAgeCarry = (s) => ({
 const mentalAgeYearsOf = (s) => Math.floor(pastLifeMonthsOf(s) / 12) + (s?.age || 5);
 const timeLeapsOf = (s) => s?.totalTimeLeaps ?? Math.max(0, (s?.totalGenerations || s?.generation || 1) - 1);
 // 欧州の国へ初めて移ったときに出す文章（pendingEnding の形）。見たことがある国なら null
-const euroIntroEnding = (cId, playerName, seen) => {
+const euroIntroEnding = (cId, playerName, seen, s = null) => {
   const c = EURO_COUNTRIES[cId];
   if (!c || (seen || []).includes(cId)) return null;
   // 本人の要望（2026-11-26）:「そこにしかないゲノムやフレーバーテキストを入れていきたい」
-  const text = c.intro
+  const base = c.intro
     ? `【${c.name}へ移籍】\n${c.intro.replace(/\$\{s\.playerName\}/g, playerName)}`
     : `✈️【欧州移籍】${c.name}（${c.leagueName}）へ移籍。`;
+  // 並行世界の記憶（v0.8）。前の世界を覚えているときだけ足す
+  const pw = s ? pwEuroText(s.parallelWorldMemory, s, c.name) : null;
+  const text = pw ? `${base}\n\n${pw}` : base;
   return {
     id: `league_${cId}`,
     code: '✈️ 移籍',
@@ -200,6 +210,27 @@ const euroIntroEnding = (cId, playerName, seen) => {
     text
   };
 };
+// 並行世界の記憶に積む、人生1回ぶんの要約（v0.8・src/data/parallelWorld.js）
+const pwSnapshotOf = (s) => ({
+  gen: s.totalGenerations || s.generation || 1,
+  age: s.age || 0,
+  catName: CATEGORIES[s.peakCategoryId ?? s.categoryId]?.name || CATEGORIES[s.categoryId || 0]?.name || '',
+  club: s.clubName || '',
+  partner: s.life?.married ? PARTNER_TYPES[s.life.partnerType]?.name || null : null,
+  disciple: s.protege?.archetypeId ? PROTEGE_ARCHETYPES[s.protege.archetypeId]?.name || null : null,
+  rival: RIVAL_TIERS[s.rival?.tierIdx || 0]?.name || null,
+  rivalBeaten: (s.rival?.winsAgainst || 0) >= 5,
+  goals: s.goals || 0
+});
+// 結婚した瞬間に開く文章（v0.8）
+const marriageEnding = (s, partnerName) => ({
+  id: `marry_${s.totalGenerations || s.generation}`,
+  code: '💍 結婚',
+  name: partnerName,
+  sub: '',
+  reward: '',
+  text: pwMarriageText(s.parallelWorldMemory, s, partnerName)
+});
 // 欧州（cat12以上）に入ったときの処理。s を直接書き換える。
 //   1. 方針で決めておいた国があれば、その国へ移る
 //   2. その国の文章を、人生をまたいで最初の1回だけ見せる（自動で進路が決まったときも同じ）
@@ -209,7 +240,7 @@ const enterEuroCountry = (s) => {
   if ((s.categoryId || 0) < 12) return;
   const wanted = s.qolToggles?.preferredEuroCountry;
   if (wanted && EURO_COUNTRIES[wanted] && s.euroCountry !== wanted) s.euroCountry = wanted;
-  const intro = euroIntroEnding(s.euroCountry, s.playerName, s.seenEuroIntros);
+  const intro = euroIntroEnding(s.euroCountry, s.playerName, s.seenEuroIntros, s);
   if (!intro) return;
   s.seenEuroIntros = [...(s.seenEuroIntros || []), s.euroCountry];
   if (!s.pendingEnding) s.pendingEnding = intro;
@@ -4275,6 +4306,8 @@ export default function App() {
         completedChallenges: [...completedChallenges],
         // 縛りごとの制覇Lv（v0.8）。人生をまたいで残す
         challengeLevels: { ...(persistentPerks.challengeLevels || {}) },
+        // 並行世界の記憶（v0.8・src/data/parallelWorld.js）。人生をまたいで残す
+        parallelWorldMemory: persistentPerks.parallelWorldMemory || null,
         activeChallenge: activeChallenge || null,
         activeChallengeLv,
         preChallengeSnapshot: preChallengeSnapshot || null,
@@ -7071,6 +7104,9 @@ export default function App() {
             married,
             hasChild
           };
+          if (milestone?.effect === 'marry' && !newState.pendingEnding) {
+            newState.pendingEnding = marriageEnding(newState, pObj.name);
+          }
           if (milestone) {
             const writer = ROMANCE_FLAVOR[pType]?.[milestone.key];
             if (writer) {
@@ -7245,7 +7281,14 @@ export default function App() {
           if (!suppressModals) {
             return {
               type: 'career',
-              modal: { age: ageKey, heading, sub, options: opts }
+              modal: {
+                age: ageKey,
+                heading,
+                sub,
+                options: opts,
+                // 並行世界の記憶（v0.8）。前の世界を覚えていなければ null
+                memory: pwCareerText(newState.parallelWorldMemory, newState, ageKey)
+              }
             };
           }
           return null;
@@ -7787,6 +7830,8 @@ export default function App() {
         let storyParas;
         try {
           storyParas = timeLeapFlavor(newState, calculateLegacyGain(newState)).split('\n');
+          const pwRetire = pwRetireText(newState.parallelWorldMemory, newState, finalCatName);
+          if (pwRetire) storyParas = [...storyParas, '', ...pwRetire.split('\n')];
         } catch {
           storyParas = [
             `第${genNum}周目のキャリアを全うした「${newState.playerName}」（最終所属: ${finalCatName} / ピーク総合力 ${formatNum(newState.peakRatingReached, 1)}）。`,
@@ -8622,6 +8667,7 @@ export default function App() {
         }
         if (milestone.effect === 'marry') {
           pushToast('💍 結婚', `${pObj.name}と結婚した（${pObj.perk}）`, 'pink');
+          if (!next.pendingEnding) next.pendingEnding = marriageEnding(next, pObj.name);
         }
         if (milestone.effect !== 'marry') {
           pushToast(`💕 ${milestone.label}`, `${pObj.name}との親密度 ${newAff}/${AFFECTION_MAX}`, 'pink');
@@ -8758,7 +8804,7 @@ export default function App() {
       // その国の空気を見せるのは、人生をまたいで最初の1回だけ（v0.7.2）。
       // オーナーの指摘「国際移籍するたびにモーダル出るのはウザい。基本1回にしつつ」
       // クラブ名は今の名前のまま（「<国名>・トップクラブ」で上書きすると付けた名前が消える）
-      const intro = euroIntroEnding(cId, prev.playerName, prev.seenEuroIntros);
+      const intro = euroIntroEnding(cId, prev.playerName, prev.seenEuroIntros, prev);
       const next = {
         ...prev,
         euroCountry: cId,
@@ -8879,6 +8925,7 @@ export default function App() {
           manualBuyMax: { ...(prev.manualBuyMax || {}) },
         customClubNames: { ...(prev.customClubNames || {}) },
         challengeLevels: { ...(prev.challengeLevels || {}) },
+        parallelWorldMemory: prev.parallelWorldMemory || null,
         seenEuroIntros: [...(prev.seenEuroIntros || [])],
         ...mentalAgeCarry(prev),
         equippedTitle: prev.equippedTitle || null,
@@ -8981,6 +9028,7 @@ export default function App() {
           manualBuyMax: { ...(prev.manualBuyMax || {}) },
         customClubNames: { ...(prev.customClubNames || {}) },
         challengeLevels: { ...(prev.challengeLevels || {}) },
+        parallelWorldMemory: prev.parallelWorldMemory || null,
         seenEuroIntros: [...(prev.seenEuroIntros || [])],
         ...mentalAgeCarry(prev),
         equippedTitle: prev.equippedTitle || null,
@@ -9336,6 +9384,7 @@ export default function App() {
             manualBuyMax: { ...(workingPrev.manualBuyMax || {}) },
         customClubNames: { ...(workingPrev.customClubNames || {}) },
         challengeLevels: { ...(workingPrev.challengeLevels || {}) },
+        parallelWorldMemory: recordParallelWorld(workingPrev.parallelWorldMemory, pwSnapshotOf(workingPrev)),
         seenEuroIntros: [...(workingPrev.seenEuroIntros || [])],
         ...mentalAgeCarry(workingPrev),
         equippedTitle: workingPrev.equippedTitle || null,
@@ -9476,6 +9525,7 @@ export default function App() {
             manualBuyMax: { ...(workingPrev.manualBuyMax || {}) },
         customClubNames: { ...(workingPrev.customClubNames || {}) },
         challengeLevels: { ...(workingPrev.challengeLevels || {}) },
+        parallelWorldMemory: recordParallelWorld(workingPrev.parallelWorldMemory, pwSnapshotOf(workingPrev)),
         seenEuroIntros: [...(workingPrev.seenEuroIntros || [])],
         ...mentalAgeCarry(workingPrev),
         equippedTitle: workingPrev.equippedTitle || null,
@@ -13191,6 +13241,12 @@ ${activeChObj.rewardText}`}
                 いったん閉じて状況を見る
               </button>
             </div>
+
+            {careerChoiceModal.memory && (
+              <div className="text-[10px] leading-relaxed text-indigo-100/90 bg-slate-950 border border-indigo-900/60 p-2 whitespace-pre-line max-h-40 overflow-y-auto">
+                {careerChoiceModal.memory}
+              </div>
+            )}
 
             <div className="space-y-1.5 max-h-[65vh] overflow-y-auto pt-1">
               {careerChoiceModal.options.map((opt) => (
