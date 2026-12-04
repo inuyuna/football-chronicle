@@ -3357,6 +3357,13 @@ const interpAge = (age, curve) => {
 // 上限の計算に使う、月を含んだ年齢。1月が誕生月なので、1月で ちょうど age 歳
 const capAgeOf = (s) => (s?.age || 5) + Math.max(0, Math.min(11, (s?.month || 1) - 1)) / 12;
 
+// 上位転生の段階倍率（第2段階 ×2.5 / 第3 ×7 / 第4 ×20 / 第5 ×60）。
+// v0.8 から能力上限だけでなく練習の伸びにも同じ倍率を掛ける。
+// 上限にだけ掛けていたので、第5段階で上限が能力の約470倍になり、
+// 能力バーが左端に張り付いて「上限まで育てる」遊びが消えていた（Gemini 第7回答 §3-1）。
+const ascensionStageMult = (ascensionCount = 0) =>
+  ascensionCount >= 4 ? 60 : ascensionCount >= 3 ? 20 : ascensionCount >= 2 ? 7.0 : ascensionCount >= 1 ? 2.5 : 1.0;
+
 const computeIndividualStatCaps = (
   generation,
   legacyUpgrades = {},
@@ -3501,16 +3508,7 @@ const computeIndividualStatCaps = (
   // 本人の意図は「第三転生で完全無双」なので、1段階ごとに約2.8倍ずつ。
   // 旧値（1.15 / 1.4 / 1.9 / 2.8）では第2転生のリターンが +15% しかなく、
   // 9周かけて転生前の1.4倍にしかならなかった。
-  const stageMult =
-    ascensionCount >= 4
-      ? 60
-      : ascensionCount >= 3
-        ? 20
-        : ascensionCount >= 2
-          ? 7.0
-          : ascensionCount >= 1
-            ? 2.5
-            : 1.0;
+  const stageMult = ascensionStageMult(ascensionCount);
   const divineMult = 1 + (ascensionUpgrades.divine_cap_multiplier || 0) * 0.16;
   // 縛りの数値ペナルティ。定義側（CHALLENGES_DEF[].penalties）に持たせてある
   const ch4Penalty = chPenalty({ activeChallenge, activeChallengeLv }, 'cap');
@@ -3725,7 +3723,9 @@ const getDrillEffectiveStats = (s, drill) => {
   const globalMult =
     softcap(rawGlobalMult, GROWTH_SOFTCAP.threshold, GROWTH_SOFTCAP.strength) *
     legacyHoardMult(s.legacyPoints) *
-    chGrowthPenaltyUi;
+    chGrowthPenaltyUi *
+    // ソフトキャップの外で掛ける。中に入れると段階が上がるほど潰される（v0.8）
+    ascensionStageMult(s.ascensionCount || 0);
 
   const ch2BodyTecMult = s.completedChallenges?.includes('ch_pure_body') ? 1.2 : 1.0;
 
@@ -5230,7 +5230,9 @@ export default function App() {
       const mult =
         softcap(rawMult, GROWTH_SOFTCAP.threshold, GROWTH_SOFTCAP.strength) *
         legacyHoardMult(s.legacyPoints) *
-        chGrowthPenalty;
+        chGrowthPenalty *
+        // ソフトキャップの外で掛ける。UI予測側と同じ（v0.8）
+        ascensionStageMult(s.ascensionCount || 0);
 
       const ch2BodyTecMult = s.completedChallenges?.includes('ch_pure_body') ? 1.2 : 1.0;
 
