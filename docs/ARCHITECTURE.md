@@ -326,6 +326,8 @@ WASM 回避を試した名残。Vite 7 では不要:
 | `romanceEvents.js` | 恋愛の段階定義と、相手4人 × 節目5段階の本文 |
 | `generationUnlocks.js` | 周回ごとの機能解放（v0.3。v0.7 で道具・ブレイクスルー・結晶強化も周回ごとに）|
 | `seasonCalendar.js` | v0.7 の年間大会カレンダー。リーグ戦数・勝点ライン・カップ戦・W杯・ベンチ・1試合の係数。React 非依存の純粋関数 |
+| `clubNames.js` | v0.7.1。所属の枠ごとの架空のチーム・学校名。「蒼空」は地元の町の置き場所（v0.7.2） |
+| `hometowns.js` | v0.7.2。地元の47都道府県と架空の町。`localizeName` / `homeClubNameOf` / `hometownLabel` |
 
 ### state に増えたキー
 
@@ -345,6 +347,7 @@ WASM 回避を試した名残。Vite 7 では不要:
 | `clubSlot` / `customClubNames` | v0.7.1。所属の枠（`cat9` / `path_j_jy` など）と、プレイヤーが付けた名前（枠ごと。人生をまたいで残る） |
 | `homeClubName` | 地元クラブの名前。v0.7.1 からタイムリープ・上位転生で引き継ぐ |
 | `equippedTitle` | v0.7.1。付けている称号の id（src/data/titles.js）。人生をまたいで残る |
+| `hometown` | v0.7.2。地元の都道府県 id（src/data/hometowns.js）。null は架空の蒼空市。名前と文章だけに効く。人生をまたいで固定（`hometown_move` で選び直せる） |
 | `seenEuroIntros` | v0.7.2。移籍の文章を見た欧州の国の id。人生をまたいで残る（`euroIntroEnding` / `enterEuroCountry`） |
 | `localClubMemoryLv` | v0.7.2。それまでの人生で蒼空FCを育てた最高Lv。クラブ昇格の費用割引だけに使う（`localClubTierCost`） |
 | `promotedThisLife` / `nationalCaps` | v0.7。この人生で勝点昇格したか（周回2以降の初回だけ文面を変える）／W杯の招集回数 |

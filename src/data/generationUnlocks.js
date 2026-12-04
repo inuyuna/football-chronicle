@@ -343,7 +343,9 @@ export const LEGACY_UNLOCK_GEN = {
   auto_drill_switcher: 12,
   auto_gear_agent: 12,
   market_memory: 13,
-  auto_social_secretary: 14
+  auto_social_secretary: 14,
+  // v0.7.2 地元の選び直し。仮置き（身長成長コントロールと同じ15周目）。Gemini と詰める
+  hometown_move: 15
 };
 
 /** 上位転生を経ていれば周回数に関係なく全部開く。周回数の代わりに使う「進み具合」 */

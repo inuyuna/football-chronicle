@@ -39,6 +39,14 @@ import {
 } from './data/romanceEvents.js';
 import { ENDING_FLAVOR, ascensionFlavor, timeLeapFlavor } from './data/flavorText.js';
 import { CLUB_NAME_MAX_LEN, pickClubName } from './data/clubNames.js';
+import {
+  DEFAULT_HOME_CLUB_NAME,
+  HOMETOWN_REGIONS,
+  HOMETOWNS,
+  getHometown,
+  homeClubNameOf,
+  hometownLabel
+} from './data/hometowns.js';
 import { earnedTitleIds, equippedTitle, TITLES } from './data/titles.js';
 import {
   BREAKTHROUGH_UNLOCK_GEN,
@@ -154,7 +162,7 @@ const contractKeepRatio = (age) => (age >= CONTRACT_VETERAN_AGE ? CONTRACT_KEEP_
 // clubSlot はプレイヤーが名前を変えるときに、どの枠の名前かを知るために持つ
 const setClubBySlot = (s, slot, fallback) => {
   s.clubSlot = slot;
-  s.clubName = pickClubName(slot, s.totalGenerations || s.generation, s.customClubNames, fallback);
+  s.clubName = pickClubName(slot, s.totalGenerations || s.generation, s.customClubNames, fallback, s.hometown);
 };
 // 欧州の国へ初めて移ったときに出す文章（pendingEnding の形）。見たことがある国なら null
 const euroIntroEnding = (cId, playerName, seen) => {
@@ -779,9 +787,9 @@ const ENDINGS_DEF = [
     id: 'ed_hometown',
     hintGen: 10,
     code: 'ED1',
-    name: '郷土の英雄・蒼空の魂',
-    desc: '地元クラブ「蒼空FC」の仲間と絆を深め、地域愛に満ちたキャリアを築く',
-    rewardText: '永続報酬：蒼空FC同僚・施設効果 ×1.25倍',
+    name: '郷土の英雄・故郷の魂',
+    desc: '地元クラブの仲間と絆を深め、地域愛に満ちたキャリアを築く',
+    rewardText: '永続報酬：地元クラブの同僚・施設効果 ×1.25倍',
     // teamChem は懇親会の自動消化で勝手に伸びるので条件から外した。
     // 地元クラブを Lv4 まで育てるには欧州CC到達が要る（LOCAL_CLUB_REQ_CAT）
     check: (s) => (s.localClubLv || 1) >= 4 && (s.relations?.teamChem || 1) >= 6
@@ -901,9 +909,9 @@ const CHALLENGES_DEF = [
     penalties: { growth: 0.36, cap: 0.55, power: 0.52 },
     code: 'CH6',
     name: '孤高のワンマンチーム',
-    ruleText: '制約：蒼空FC同僚・施設援護ボーナス無効',
+    ruleText: '制約：地元クラブの同僚・施設の援護ボーナス無効',
     goalText: '目標：欧州4大リーグ中堅クラブへ到達',
-    rewardText: '永続報酬：蒼空FC同僚・施設効果 ×1.65倍',
+    rewardText: '永続報酬：地元クラブの同僚・施設効果 ×1.65倍',
     checkGoal: (s) => (s.categoryId || 0) >= 12
   },
   {
@@ -922,7 +930,7 @@ const CHALLENGES_DEF = [
     penalties: { growth: 0.24, cap: 0.33, power: 0.33 },
     code: 'CH8',
     name: '無一文の求道神',
-    ruleText: '制約：道具・ブレイクスルー・蒼空FC・交流すべて禁止（終了後復元）',
+    ruleText: '制約：道具・ブレイクスルー・地元クラブ・交流すべて禁止（終了後復元）',
     goalText: '目標：J1リーグカテゴリへ到達',
     rewardText: '永続報酬：全能力上限 +120 ＆ 全試合戦力 ×1.50倍 ＆ 結晶×1.3倍',
     checkGoal: (s) => (s.categoryId || 0) >= 11
@@ -1225,7 +1233,7 @@ const CHARMS_DEF = [
   },
   {
     id: 'charm_club',
-    name: '蒼空FC名誉エンブレム',
+    name: '地元クラブ名誉エンブレム',
     source: '地元クラブ育成Lv.4到達',
     effect: 'チーム援護戦力 +18% / 毎月資金 +2,500円'
   },
@@ -1433,7 +1441,7 @@ const LOCAL_CLUB_FACILITIES = [
   },
   {
     id: 'fac_stadium',
-    name: '蒼空専用スタジアム拡張',
+    name: 'ホーム専用スタジアム拡張',
     baseG: 26000,
     basePt: 100,
     growth: 1.95,
@@ -1863,10 +1871,10 @@ const BASE_GENOME_DEF = [
   },
   {
     id: 'local_club_dna',
-    name: '【地元愛】蒼空FC育成の遺伝子',
+    name: '【地元愛】地元クラブ育成の遺伝子',
     maxLv: 5,
-    condition: '蒼空FCの同僚＆施設合計Lv',
-    effectDesc: (lv) => `蒼空FC戦力支援 +${lv * 4}% / 年俸 +${lv * 5}%`,
+    condition: '地元クラブの同僚＆施設合計Lv',
+    effectDesc: (lv) => `地元クラブ戦力支援 +${lv * 4}% / 年俸 +${lv * 5}%`,
     getStatVal: (s) => {
       const mSum = Object.values(s.clubMates || {}).reduce((a, b) => a + b, 0);
       const fSum = Object.values(s.clubFacilities || {}).reduce((a, b) => a + b, 0);
@@ -2233,7 +2241,7 @@ const SYNERGY_COMBOS_DEF = [
   {
     id: 'syn_hometown_hero',
     name: '【共鳴】地方創生・魂のキャプテン',
-    condText: '地元クラブLv3以上 × 同僚連携Lv4以上 × 蒼空FC遺伝子 Lv2以上',
+    condText: '地元クラブLv3以上 × 同僚連携Lv4以上 × 地元クラブ遺伝子 Lv2以上',
     effectText: '年俸 +35% ＆ 獲得継承結晶 +20%',
     check: (s) =>
       (s.localClubLv || 1) >= 3 && (s.relations?.teamChem || 1) >= 4 && (s.genomes?.local_club_dna || 0) >= 2
@@ -2730,6 +2738,18 @@ const LEGACY_UPGRADES_DEF = [
     desc: '何度も時間を遡るうちに、戻るきっかけを自分で起こせるようになった。いつ戻るかを自分で決められる。'
   },
   {
+    // 地元を選び直せるようにする（v0.7.2。オーナー指示「固定＋後で解放」）。
+    // 解放周回（LEGACY_UNLOCK_GEN.hometown_move）は仮置き。Gemini と詰める
+    id: 'hometown_move',
+    name: '【時間操作】故郷の書き換え',
+    tag: '時間操作',
+    baseCost: 150,
+    growth: 1.0,
+    maxLv: 1,
+    short: 'タイムリープのたびに、生まれる町（地元）を選び直せる',
+    desc: '戻る先の「5歳の春」を、少しだけずらせるようになった。同じ人生を、別の町からやり直す。'
+  },
+  {
     id: 'market_memory',
     name: '相場と勝ち馬の記憶',
     baseCost: 26,
@@ -2782,7 +2802,7 @@ const ASCENSION_UPGRADES_DEF = [
     baseCost: 70,
     growth: 1.0,
     maxLv: 1,
-    short: '買えば即発動！無制限投資・蒼空FC・ブランド・スクール巡業を毎月まとめて処理',
+    short: '買えば即発動！無制限投資・地元クラブ・ブランド・スクール巡業を毎月まとめて処理',
     desc: '金の使い道を考える時間すら惜しい。何に投じれば伸びるかは、何十回もの人生で検算済みだ。'
   },
   {
@@ -2900,8 +2920,8 @@ const ENDGAME_TRIALS_DEF = [
   {
     id: 'trial_local_god',
     name: '【神域試練IV】地元クラブ世界王者',
-    desc: '蒼空FCの育成Lvを最大(Lv.7)まで引き上げる',
-    rewardText: '永続報酬：蒼空FC援護戦力 ×1.5倍',
+    desc: '地元クラブの育成Lvを最大(Lv.7)まで引き上げる',
+    rewardText: '永続報酬：地元クラブ援護戦力 ×1.5倍',
     check: (s) => (s.ascensionCount || 0) >= 1 && (s.localClubLv || 1) >= 7
   },
   {
@@ -4069,8 +4089,11 @@ export default function App() {
           isTwilightChallenge ? 'cat7' : 'cat0',
           totalGens,
           persistentPerks.customClubNames,
-          isTwilightChallenge ? '蒼空FC社会人' : '蒼空キッズSC'
+          isTwilightChallenge ? '蒼空FC社会人' : '蒼空キッズSC',
+          profile.hometown
         ),
+        // 地元（都道府県）。src/data/hometowns.js。名前と文章だけに効く（v0.7.2）
+        hometown: getHometown(profile.hometown) ? profile.hometown : null,
         clubSlot: isTwilightChallenge ? 'cat7' : 'cat0',
         customClubNames: { ...(persistentPerks.customClubNames || {}) },
         seenEuroIntros: [...(persistentPerks.seenEuroIntros || [])],
@@ -4229,7 +4252,8 @@ export default function App() {
         {
           playerName: parsed.playerName || '蒼井 翼',
           bodyType: parsed.bodyType || 'balanced',
-          position: parsed.position || 'CF'
+          position: parsed.position || 'CF',
+          hometown: parsed.hometown || null
         },
         parsed.genomes || {},
         parsed.fusedGenomes || [],
@@ -4419,6 +4443,7 @@ export default function App() {
     playerName: '蒼井 翼',
     bodyType: 'balanced',
     position: 'CF',
+    hometown: '',
     selectedChallenge: null
   }));
 
@@ -6865,7 +6890,8 @@ export default function App() {
               `path_${o.id}`,
               newState.totalGenerations || newState.generation,
               newState.customClubNames,
-              o.clubTitle
+              o.clubTitle,
+              newState.hometown
             )
           }));
           // 進路を自分で決めずに済ませる設定。
@@ -7844,7 +7870,7 @@ export default function App() {
         clubMates: { ...(prev.clubMates || {}), [mate.id]: calc.nextLv },
         manualBuyMax: markManualBuy(prev.manualBuyMax, mate.id, calc.nextLv)
       };
-      addLogMsg(next, `🏟️【蒼空FC同僚強化】${mate.name}[${mate.pos}] Lv.${calc.nextLv}へ成長！（+${calc.count}Lv）`, 'info');
+      addLogMsg(next, `🏟️【${homeClubNameOf(next)}・同僚強化】${mate.name}[${mate.pos}] Lv.${calc.nextLv}へ成長！（+${calc.count}Lv）`, 'info');
       checkGenomeAwakening(next);
       return next;
     });
@@ -7875,7 +7901,7 @@ export default function App() {
         clubFacilities: { ...(prev.clubFacilities || {}), [fac.id]: calc.nextLv },
         manualBuyMax: markManualBuy(prev.manualBuyMax, fac.id, calc.nextLv)
       };
-      addLogMsg(next, `🏗️【蒼空FC施設拡充】${fac.name} Lv.${calc.nextLv}へ拡張！（+${calc.count}Lv）`, 'info');
+      addLogMsg(next, `🏗️【${homeClubNameOf(next)}・施設拡充】${fac.name} Lv.${calc.nextLv}へ拡張！（+${calc.count}Lv）`, 'info');
       checkGenomeAwakening(next);
       return next;
     });
@@ -7903,9 +7929,9 @@ export default function App() {
       };
       if (calc.nextLv >= 4 && !next.unlockedCharms.includes('charm_club')) {
         next.unlockedCharms = [...next.unlockedCharms, 'charm_club'];
-        pushToast('🛡️ 絆のお守り獲得', '「蒼空FC名誉エンブレム」を獲得した！', 'amber');
+        pushToast('🛡️ 絆のお守り獲得', '「地元クラブ名誉エンブレム」を獲得した！', 'amber');
       }
-      addLogMsg(next, `🏆【蒼空FCクラブ昇格】クラブ格付け Lv.${calc.nextLv}へ昇格！`, 'levelup');
+      addLogMsg(next, `🏆【${homeClubNameOf(next)}・クラブ昇格】クラブ格付け Lv.${calc.nextLv}へ昇格！`, 'levelup');
       checkGenomeAwakening(next);
       return next;
     });
@@ -8427,7 +8453,7 @@ export default function App() {
         prev.legacyUpgrades,
         prev.hallOfFame,
         prev.achievements,
-        { playerName: prev.playerName, bodyType: prev.bodyType, position: prev.position },
+        { playerName: prev.playerName, bodyType: prev.bodyType, position: prev.position, hometown: prev.hometown },
         prev.genomes,
         prev.fusedGenomes,
         prev.archivedGenomes,
@@ -8527,7 +8553,7 @@ export default function App() {
         snap ? snap.legacyUpgrades : prev.legacyUpgrades,
         prev.hallOfFame,
         prev.achievements,
-        { playerName: prev.playerName, bodyType: prev.bodyType, position: prev.position },
+        { playerName: prev.playerName, bodyType: prev.bodyType, position: prev.position, hometown: prev.hometown },
         prev.genomes,
         prev.fusedGenomes,
         prev.archivedGenomes,
@@ -8787,9 +8813,15 @@ export default function App() {
       playerName: gameState.playerName,
       bodyType: gameState.bodyType,
       position: gameState.position,
+      hometown: gameState.hometown || '',
       selectedChallenge: null
     });
   };
+
+  // 地元を選べるか。1周目（新規）と、まだ決めていない人（v0.7.1 までのセーブ）は選べる。
+  // 決めたあとは固定（生まれる場所は変えられない）。結晶強化「故郷の書き換え」を持っていれば選び直せる
+  const canChooseHometown = (mode) =>
+    mode === 'new' || !gameState.hometown || (gameState.legacyUpgrades?.hometown_move || 0) >= 1;
 
   // --- 転生・新規開始確定（第二転生以降のタイムリープ趣旨リセット＆フレーバーテキスト強化！） ---
   const handleConfirmCreator = () => {
@@ -8801,7 +8833,8 @@ export default function App() {
     const profile = {
       playerName: creatorModal.playerName.trim() || '蒼井 翼',
       bodyType: creatorModal.bodyType,
-      position: creatorModal.position
+      position: creatorModal.position,
+      hometown: canChooseHometown(creatorModal.mode) ? creatorModal.hometown || null : gameState.hometown || null
     };
 
     if (creatorModal.mode === 'new') {
@@ -9110,14 +9143,14 @@ export default function App() {
   const startRename = (target) => {
     setRenameTarget(target);
     setRenameDraft(
-      target === 'home' ? gameState.homeClubName || '蒼空FC' : gameState.clubName || currentCat.clubDefault
+      target === 'home' ? homeClubNameOf(gameState) : gameState.clubName || currentCat.clubDefault
     );
   };
   const commitRename = () => {
     const name = renameDraft.trim().slice(0, CLUB_NAME_MAX_LEN);
     setGameState((prev) => {
       if (renameTarget === 'home') {
-        return { ...prev, homeClubName: name || '蒼空FC' };
+        return { ...prev, homeClubName: name || DEFAULT_HOME_CLUB_NAME };
       }
       const slot = prev.clubSlot || `cat${prev.categoryId}`;
       const custom = { ...(prev.customClubNames || {}) };
@@ -9126,7 +9159,13 @@ export default function App() {
       const next = { ...prev, customClubNames: custom, clubSlot: slot };
       next.clubName =
         name ||
-        pickClubName(slot, prev.totalGenerations || prev.generation, custom, CATEGORIES[prev.categoryId]?.clubDefault);
+        pickClubName(
+          slot,
+          prev.totalGenerations || prev.generation,
+          custom,
+          CATEGORIES[prev.categoryId]?.clubDefault,
+          prev.hometown
+        );
       return next;
     });
     setRenameTarget(null);
@@ -10858,7 +10897,7 @@ ${activeChObj.rewardText}`}
                           )}
                         </>
                       ) : (
-                        <span className="px-1 font-bold text-emerald-300">🏟️ 蒼空FC・永続知識・予知</span>
+                        <span className="px-1 font-bold text-emerald-300">🏟️ {homeClubNameOf(gameState)}・永続知識・予知</span>
                       )}
                     </div>
 
@@ -11060,7 +11099,7 @@ ${activeChObj.rewardText}`}
                         <div className="flex flex-wrap items-center justify-between gap-1">
                           <span className="font-bold text-[9.5px] text-emerald-300 flex items-center gap-1">
                             <Shield size={11} /> 地元クラブ「
-                            {renameTarget === 'home' ? renameEditor : gameState.homeClubName || '蒼空FC'}」の運営 Lv.
+                            {renameTarget === 'home' ? renameEditor : homeClubNameOf(gameState)}」の運営 Lv.
                             {gameState.localClubLv || 1}
                             {renameTarget !== 'home' && (
                               <button
@@ -11239,7 +11278,7 @@ ${activeChObj.rewardText}`}
                       </div>
                       ) : (
                         <div className="bg-slate-950 border border-dashed border-slate-700 p-2 text-[9.5px] text-slate-400">
-                          🔒 <strong className="text-slate-300">地元クラブ「{gameState.homeClubName || '蒼空FC'}」への出資</strong>は、
+                          🔒 <strong className="text-slate-300">地元クラブ「{homeClubNameOf(gameState)}」への出資</strong>は、
                           あなたが欧州中堅リーグのクラブに所属すると始められる。
                           <div className="text-[8.5px] text-slate-500 mt-0.5">
                             稼いだお金と確信で生まれ育った町のクラブを育て、育てたクラブが試合であなたを後押しする（試合の戦力が上がる）。
@@ -12067,6 +12106,12 @@ ${activeChObj.rewardText}`}
               {/* ===== TAB 6: 殿堂 ＆ マルチエンディング図鑑 ===== */}
               {bottomTab === 'hall' && (
                 <div className="space-y-1.5">
+                  <div className="bg-slate-950 border border-slate-800 px-2 py-1 text-[9.5px] text-slate-300 flex items-center justify-between gap-2">
+                    <span>
+                      🏠 地元 <strong className="text-slate-100">{hometownLabel(gameState.hometown)}</strong>
+                    </span>
+                    <span className="text-slate-400 truncate">地元クラブ「{homeClubNameOf(gameState)}」</span>
+                  </div>
                   {/* ===== 倍率の内訳（v0.6）。数字がどこから来ているかを開示する ===== */}
                   {(() => {
                     const fx = (x) => (x >= 100 ? formatNum(x, 0) : Number(x || 0).toFixed(3));
@@ -12558,6 +12603,45 @@ ${activeChObj.rewardText}`}
               <div className="bg-slate-950 border border-slate-800 p-1.5 text-[10px] text-slate-400">
                 選手名 <strong className="text-slate-100 text-[11px]">{creatorModal.playerName}</strong>
                 <span className="ml-1 text-[9px]">（同じ人生をやり直すので変わらない。変更はシステム設定から）</span>
+              </div>
+            )}
+
+            {/* 地元（v0.7.2）。名前と文章だけに効く。src/data/hometowns.js */}
+            {canChooseHometown(creatorModal.mode) ? (
+              <div className="space-y-1">
+                <label className="text-[10px] text-slate-400 block" htmlFor="creator-hometown">
+                  地元（チーム・学校・地元クラブの名前が変わる）
+                </label>
+                <select
+                  id="creator-hometown"
+                  value={creatorModal.hometown || ''}
+                  onChange={(e) => setCreatorModal((prev) => ({ ...prev, hometown: e.target.value }))}
+                  className="w-full bg-slate-950 border border-slate-700 px-2 py-1 text-slate-100 text-xs focus:outline-none focus:border-sky-400"
+                >
+                  <option value="">決めない（架空の港町・蒼空市）</option>
+                  {HOMETOWN_REGIONS.map((region) => (
+                    <optgroup key={region} label={region}>
+                      {HOMETOWNS.filter((h) => h.region === region).map((h) => (
+                        <option key={h.id} value={h.id}>
+                          {h.pref}（{h.town}{h.suffix}）
+                        </option>
+                      ))}
+                    </optgroup>
+                  ))}
+                </select>
+                <div className="text-[9px] text-slate-400 leading-snug">
+                  {getHometown(creatorModal.hometown)
+                    ? `${hometownLabel(creatorModal.hometown)}。${getHometown(creatorModal.hometown).note}`
+                    : '海沿いの地方都市。これまでの人生はここで育った。'}
+                  {creatorModal.mode !== 'new' && !gameState.hometown && (
+                    <span className="text-amber-300">（決めたら、次の人生からも同じ町に生まれる）</span>
+                  )}
+                </div>
+              </div>
+            ) : (
+              <div className="bg-slate-950 border border-slate-800 p-1.5 text-[10px] text-slate-400">
+                地元 <strong className="text-slate-100 text-[11px]">{hometownLabel(gameState.hometown)}</strong>
+                <span className="ml-1 text-[9px]">（何度やり直しても、生まれる町は同じ）</span>
               </div>
             )}
 
@@ -13057,7 +13141,7 @@ ${activeChObj.rewardText}`}
                   id="setting-home-club"
                   type="text"
                   maxLength={16}
-                  value={gameState.homeClubName || '蒼空FC'}
+                  value={homeClubNameOf(gameState)}
                   onChange={(e) =>
                     setGameState((prev) => ({ ...prev, homeClubName: e.target.value.slice(0, 16) }))
                   }

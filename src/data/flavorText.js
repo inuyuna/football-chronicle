@@ -1,3 +1,4 @@
+import { homeClubNameOf } from './hometowns.js';
 // エンディング・転生のフレーバーテキスト。
 //
 // テキストしかないゲームなので、ここが体験の本体になる。
@@ -31,7 +32,7 @@ const n = (v) => Number(v || 0);
  */
 export const ENDING_FLAVOR = {
   ed_hometown: (s) =>
-    `${s.homeClubName || '蒼空FC'}のクラブハウスは、${s.playerName}が5歳で初めて来たときから何も変わっていない。\n` +
+    `${homeClubNameOf(s)}のクラブハウスは、${s.playerName}が5歳で初めて来たときから何も変わっていない。\n` +
     `変わったのは、壁に貼られた写真の枚数と、ここに通う子どもの数だ。\n` +
     `${n(s.age)}歳。${n(s.careerTotalMatches || s.matchesPlayed)}試合ぶんの時間を、` +
     `このクラブの名前を背負って過ごしてきた。\n` +

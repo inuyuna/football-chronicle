@@ -13,8 +13,11 @@
 //   - 同じ人生の中では同じ名前（周回数と枠から決まる。乱数の状態は使わない）
 //   - プレイヤーが名前を変えた枠は、次の人生でもその名前（customClubNames）
 //
+// v0.7.2 から「蒼空」は地元の町の名前の置き場所。地元を決めると localizeName（hometowns.js）がその町に置き換える。
 // 実在の学校・クラブと同名にならないよう、地名は架空の「蒼空」「みなと台」
 // 「北辰」「湾岸」「港南」などに限っている。欧州も架空の都市名にしている。
+
+import { localizeName } from './hometowns.js';
 
 /** @type {Record<string, string[]>} */
 export const CLUB_NAME_POOLS = {
@@ -71,13 +74,14 @@ const hash = (str) => {
  * @param {number} generation 通算の周回数
  * @param {Record<string,string>} [custom] customClubNames
  * @param {string} [fallback] 候補が無い枠のとき
+ * @param {string} [hometownId] 地元（src/data/hometowns.js）。「蒼空」をその町の名前に置き換える。プレイヤーが付けた名前は置き換えない
  */
-export function pickClubName(slot, generation, custom, fallback) {
+export function pickClubName(slot, generation, custom, fallback, hometownId) {
   const mine = custom?.[slot];
   if (mine) return mine;
   const pool = CLUB_NAME_POOLS[slot];
-  if (!pool || pool.length === 0) return fallback;
-  return pool[hash(`${slot}:${generation || 1}`) % pool.length];
+  if (!pool || pool.length === 0) return localizeName(fallback, hometownId);
+  return localizeName(pool[hash(`${slot}:${generation || 1}`) % pool.length], hometownId);
 }
 
 /** プレイヤーが付けられる名前の長さ */
