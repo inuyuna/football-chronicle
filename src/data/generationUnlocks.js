@@ -345,7 +345,9 @@ export const LEGACY_UNLOCK_GEN = {
   market_memory: 13,
   auto_social_secretary: 14,
   // v0.7.2 地元の選び直し。仮置き（身長成長コントロールと同じ15周目）。Gemini と詰める
-  hometown_move: 15
+  hometown_move: 15,
+  // v0.8 体格の選び直し（Gemini 第7回答 §3-4。オーナー「15周目くらいを想定」）
+  height_control: 15
 };
 
 /** 上位転生を経ていれば周回数に関係なく全部開く。周回数の代わりに使う「進み具合」 */

@@ -164,6 +164,25 @@ const setClubBySlot = (s, slot, fallback) => {
   s.clubSlot = slot;
   s.clubName = pickClubName(slot, s.totalGenerations || s.generation, s.customClubNames, fallback, s.hometown);
 };
+// --- 精神年齢とタイムリープ総計（v0.8 / Gemini 第7回答 §3-2）---
+// オーナー「統計データに『精神年齢』欲しいね。何年間タイムリープしてるか。タイムリープ総計回数も欲しいね。」
+// 1回の人生で生きた月数 = (今の年齢・月) − (その人生を始めた年齢・4月)。
+// v0.7.2 までのセーブには記録が無いので、(周回数−1)×30年 で推定する（mentalAgeEstimated）
+const livedMonthsOf = (s) =>
+  Math.max(0, ((s?.age || 5) - (s?.lifeStartAge || 5)) * 12 + ((s?.month || 4) - 4));
+const pastLifeMonthsOf = (s) =>
+  s?.totalMentalAgeMonths == null
+    ? Math.max(0, (s?.totalGenerations || s?.generation || 1) - 1) * 30 * 12
+    : s.totalMentalAgeMonths;
+// タイムリープ・上位転生・縛りの開始/終了で、いまの人生を記録に足して次へ持っていく
+const mentalAgeCarry = (s) => ({
+  totalMentalAgeMonths: pastLifeMonthsOf(s) + livedMonthsOf(s),
+  totalTimeLeaps: (s?.totalTimeLeaps ?? Math.max(0, (s?.totalGenerations || s?.generation || 1) - 1)) + 1,
+  mentalAgeEstimated: s?.totalMentalAgeMonths == null || Boolean(s?.mentalAgeEstimated)
+});
+/** 精神年齢（年）。過去の人生の合計 ＋ いまの年齢 */
+const mentalAgeYearsOf = (s) => Math.floor(pastLifeMonthsOf(s) / 12) + (s?.age || 5);
+const timeLeapsOf = (s) => s?.totalTimeLeaps ?? Math.max(0, (s?.totalGenerations || s?.generation || 1) - 1);
 // 欧州の国へ初めて移ったときに出す文章（pendingEnding の形）。見たことがある国なら null
 const euroIntroEnding = (cId, playerName, seen) => {
   const c = EURO_COUNTRIES[cId];
@@ -476,6 +495,21 @@ const POSITIONS = {
 };
 
 // --- 体格タイプ定義（4段階・それぞれ固有の体格ゲノム対応） ---
+// 体格の固定（v0.8 / Gemini 第7回答 §3-4）。
+// オーナー「身長の選択も、最初の人生ではできるけど、2回目以降はアイテム実績解除するまで固定にしようか。
+//   その解放まで遺伝子とかの身長実績は隠して。身長成長コントロール技術をタイムリープで会得したってことで。15周目くらいを想定かな。」
+// 結晶強化 height_control（15周目から）を持つまで、2周目以降は1周目に選んだ体格のまま。
+const BODY_GENOME_OF = {
+  agile: 'agile_body_dna',
+  balanced: 'balanced_body_dna',
+  tall: 'tall_body_dna',
+  giant: 'giant_body_dna'
+};
+const bodyChoiceFree = (s) => (s?.legacyUpgrades?.height_control || 0) >= 1;
+// 体格ゲノムを見せるか。自由に選べるようになるまでは、いまの体格と、すでに育っているものだけ
+const bodyGenomeVisible = (s, genomeId) =>
+  bodyChoiceFree(s) || BODY_GENOME_OF[s?.bodyType] === genomeId || (s?.genomes?.[genomeId] || 0) > 0;
+
 const BODY_TYPES = {
   agile: {
     id: 'agile',
@@ -2738,6 +2772,17 @@ const LEGACY_UPGRADES_DEF = [
     desc: '何度も時間を遡るうちに、戻るきっかけを自分で起こせるようになった。いつ戻るかを自分で決められる。'
   },
   {
+    // 体格を選び直せるようにする（v0.8 / Gemini 第7回答 §3-4）。15周目から
+    id: 'height_control',
+    name: '【肉体再設計】身長成長コントロール',
+    tag: '時間操作',
+    baseCost: 200,
+    growth: 1.0,
+    maxLv: 1,
+    short: 'タイムリープのたびに、体格（身長）を選び直せる',
+    desc: '15回の人生で無数のトレーニングと栄養摂取を試した結果、成長期のホルモン分泌と骨端線の伸びを自在に制御する術を体得した。'
+  },
+  {
     // 地元を選び直せるようにする（v0.7.2。オーナー指示「固定＋後で解放」）。
     // 解放周回（LEGACY_UNLOCK_GEN.hometown_move）は仮置き。Gemini と詰める
     id: 'hometown_move',
@@ -4097,6 +4142,10 @@ export default function App() {
         clubSlot: isTwilightChallenge ? 'cat7' : 'cat0',
         customClubNames: { ...(persistentPerks.customClubNames || {}) },
         seenEuroIntros: [...(persistentPerks.seenEuroIntros || [])],
+        totalMentalAgeMonths: persistentPerks.totalMentalAgeMonths ?? 0,
+        totalTimeLeaps: persistentPerks.totalTimeLeaps ?? 0,
+        mentalAgeEstimated: Boolean(persistentPerks.mentalAgeEstimated),
+        lifeStartAge: startAge,
         equippedTitle: persistentPerks.equippedTitle || null,
         euroCountry: 'england',
 
@@ -4243,6 +4292,15 @@ export default function App() {
   const [gameState, setGameState] = useState(() => {
     const parsed = initialBootInfo.loaded;
     if (parsed) {
+      // v0.8: 体格の固定を入れる前から15周目以上、または2種類以上の体格ゲノムを育てているセーブは、
+      // 体格を選び直せる状態から始める（Gemini 第7回答 §3-4「既存セーブ互換」）
+      const bodyDnaCount = Object.values(BODY_GENOME_OF).filter((id) => (parsed.genomes?.[id] || 0) > 0).length;
+      if (
+        !(parsed.legacyUpgrades?.height_control >= 1) &&
+        ((parsed.totalGenerations || parsed.generation || 1) >= 15 || bodyDnaCount >= 2)
+      ) {
+        parsed.legacyUpgrades = { ...(parsed.legacyUpgrades || {}), height_control: 1 };
+      }
       const base = createInitialState(
         parsed.generation || 1,
         parsed.legacyPoints || 0,
@@ -4349,6 +4407,11 @@ export default function App() {
         clubSlot: parsed.clubSlot || `cat${parsed.categoryId || 0}`,
         customClubNames: parsed.customClubNames || {},
         seenEuroIntros: Array.isArray(parsed.seenEuroIntros) ? parsed.seenEuroIntros : [],
+        // 記録の無い古いセーブは null のまま（表示と次のタイムリープで推定値を使う）
+        totalMentalAgeMonths: parsed.totalMentalAgeMonths ?? null,
+        totalTimeLeaps: parsed.totalTimeLeaps ?? null,
+        mentalAgeEstimated: Boolean(parsed.mentalAgeEstimated),
+        lifeStartAge: parsed.lifeStartAge || 5,
         equippedTitle: parsed.equippedTitle || null,
         qolToggles: {
           autoGearBuy: parsed.qolToggles?.autoGearBuy !== undefined ? Boolean(parsed.qolToggles.autoGearBuy) : true,
@@ -8442,6 +8505,7 @@ export default function App() {
         manualBuyMax: { ...(prev.manualBuyMax || {}) },
         customClubNames: { ...(prev.customClubNames || {}) },
         seenEuroIntros: [...(prev.seenEuroIntros || [])],
+        ...mentalAgeCarry(prev),
         equippedTitle: prev.equippedTitle || null,
         homeClubName: prev.homeClubName
       };
@@ -8520,6 +8584,7 @@ export default function App() {
           manualBuyMax: { ...(prev.manualBuyMax || {}) },
         customClubNames: { ...(prev.customClubNames || {}) },
         seenEuroIntros: [...(prev.seenEuroIntros || [])],
+        ...mentalAgeCarry(prev),
         equippedTitle: prev.equippedTitle || null,
         homeClubName: prev.homeClubName
         },
@@ -8620,6 +8685,7 @@ export default function App() {
           manualBuyMax: { ...(prev.manualBuyMax || {}) },
         customClubNames: { ...(prev.customClubNames || {}) },
         seenEuroIntros: [...(prev.seenEuroIntros || [])],
+        ...mentalAgeCarry(prev),
         equippedTitle: prev.equippedTitle || null,
         homeClubName: prev.homeClubName
         },
@@ -8818,6 +8884,8 @@ export default function App() {
     });
   };
 
+  const canChooseBody = (mode) => mode === 'new' || bodyChoiceFree(gameState);
+
   // 地元を選べるか。1周目（新規）と、まだ決めていない人（v0.7.1 までのセーブ）は選べる。
   // 決めたあとは固定（生まれる場所は変えられない）。結晶強化「故郷の書き換え」を持っていれば選び直せる
   const canChooseHometown = (mode) =>
@@ -8834,6 +8902,7 @@ export default function App() {
       playerName: creatorModal.playerName.trim() || '蒼井 翼',
       bodyType: creatorModal.bodyType,
       position: creatorModal.position,
+      bodyType: canChooseBody(creatorModal.mode) ? creatorModal.bodyType : gameState.bodyType,
       hometown: canChooseHometown(creatorModal.mode) ? creatorModal.hometown || null : gameState.hometown || null
     };
 
@@ -8963,6 +9032,7 @@ export default function App() {
             manualBuyMax: { ...(workingPrev.manualBuyMax || {}) },
         customClubNames: { ...(workingPrev.customClubNames || {}) },
         seenEuroIntros: [...(workingPrev.seenEuroIntros || [])],
+        ...mentalAgeCarry(workingPrev),
         equippedTitle: workingPrev.equippedTitle || null,
         homeClubName: workingPrev.homeClubName
           },
@@ -9101,6 +9171,7 @@ export default function App() {
             manualBuyMax: { ...(workingPrev.manualBuyMax || {}) },
         customClubNames: { ...(workingPrev.customClubNames || {}) },
         seenEuroIntros: [...(workingPrev.seenEuroIntros || [])],
+        ...mentalAgeCarry(workingPrev),
         equippedTitle: workingPrev.equippedTitle || null,
         homeClubName: workingPrev.homeClubName
           },
@@ -9590,7 +9661,10 @@ export default function App() {
   const isSoloDisabledByCh =
     gameState.activeChallenge === 'ch_solo_carry' || gameState.activeChallenge === 'ch_ascetic_god';
 
-  const activeBaseGenomes = BASE_GENOME_DEF.filter((d) => !(gameState.archivedGenomes || []).includes(d.id));
+  const activeBaseGenomes = BASE_GENOME_DEF.filter(
+    (d) =>
+      !(gameState.archivedGenomes || []).includes(d.id) && (!d.isBodyGenome || bodyGenomeVisible(gameState, d.id))
+  );
 
   // ゲノムを種類ごとに束ねる。v0.36 で64種になり、ひと続きでは探せなくなった。
   const genomeGroupOf = (def) => {
@@ -11442,6 +11516,13 @@ ${activeChObj.rewardText}`}
                       </span>
                       {bodyGenomesList.map((bg) => {
                         const lv = gameState.genomes?.[bg.id] || 0;
+                        if (!bodyGenomeVisible(gameState, bg.id)) {
+                          return (
+                            <span key={bg.id} className="px-1 border font-mono text-[7.5px] bg-slate-900 border-slate-800 text-slate-500">
+                              ？？？
+                            </span>
+                          );
+                        }
                         return (
                           <span
                             key={bg.id}
@@ -12106,6 +12187,28 @@ ${activeChObj.rewardText}`}
               {/* ===== TAB 6: 殿堂 ＆ マルチエンディング図鑑 ===== */}
               {bottomTab === 'hall' && (
                 <div className="space-y-1.5">
+                  {/* 精神年齢（v0.8）。オーナー「何年間タイムリープしてるか。タイムリープ総計回数も欲しい」 */}
+                  <div
+                    className="bg-slate-950 border border-indigo-900/70 px-2 py-1 text-[10px] text-slate-300 flex items-center justify-between gap-2 flex-wrap"
+                    title={
+                      gameState.totalMentalAgeMonths == null || gameState.mentalAgeEstimated
+                        ? 'v0.7.2 以前の人生は記録が無いため、1周あたり30年として推定した値を含む'
+                        : '5歳の春から生きた年月の合計'
+                    }
+                  >
+                    <span>
+                      🧠 精神年齢{' '}
+                      <strong className="text-indigo-200 text-[12px] font-mono tabular-nums">
+                        {formatNum(mentalAgeYearsOf(gameState))}歳
+                      </strong>
+                      {(gameState.totalMentalAgeMonths == null || gameState.mentalAgeEstimated) && (
+                        <span className="text-[8.5px] text-slate-500">（推定を含む）</span>
+                      )}
+                    </span>
+                    <span className="text-slate-400 font-mono tabular-nums">
+                      肉体 {gameState.age}歳 / タイムリープ総計 {formatNum(timeLeapsOf(gameState))}回
+                    </span>
+                  </div>
                   <div className="bg-slate-950 border border-slate-800 px-2 py-1 text-[9.5px] text-slate-300 flex items-center justify-between gap-2">
                     <span>
                       🏠 地元 <strong className="text-slate-100">{hometownLabel(gameState.hometown)}</strong>
@@ -12645,7 +12748,13 @@ ${activeChObj.rewardText}`}
               </div>
             )}
 
-            <div className="space-y-1">
+            {!canChooseBody(creatorModal.mode) && (
+              <div className="bg-slate-950 border border-slate-800 p-1.5 text-[10px] text-slate-400">
+                体格 <strong className="text-slate-100 text-[11px]">{BODY_TYPES[gameState.bodyType]?.name || ''}（{BODY_TYPES[gameState.bodyType]?.height}cm）</strong>
+                <span className="ml-1 text-[9px]">（生まれ持った骨格は、記憶を持ち越しても変わらない）</span>
+              </div>
+            )}
+            <div className={`space-y-1 ${canChooseBody(creatorModal.mode) ? '' : 'hidden'}`}>
               <label className="text-[10px] text-slate-400 block">体格タイプ（体格ごとに固有ゲノム＆共鳴コンボあり）</label>
               <div className="grid grid-cols-2 gap-1">
                 {Object.values(BODY_TYPES).map((b) => (
