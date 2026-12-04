@@ -1,6 +1,6 @@
 # ARCHITECTURE — Football Chronicle の現在地
 
-最終更新: 2026-12-04 / 対象: `src/App.jsx` 14,032行（v0.8.0）
+最終更新: 2026-12-04 / 対象: `src/App.jsx` 14,050行（v0.8.0）
 
 このファイルは「いまコードがどうなっているか」の地図。
 「どう直すか」は [REFACTOR_PLAN.md](REFACTOR_PLAN.md)、「ゲームのルール」は [GAME_SPEC.md](GAME_SPEC.md) に分けてある。
@@ -14,7 +14,7 @@
 
 | ファイル | 役割 | 行数 |
 |---|---|---|
-| `src/App.jsx` | データ定義・ゲームエンジン・UI の全部 | **14,032**（v0.8.0 時点。下の行範囲表は v0.35 時点のままで古い。関数名で grep すること） |
+| `src/App.jsx` | データ定義・ゲームエンジン・UI の全部 | **14,050**（v0.8.0 時点。下の行範囲表は v0.35 時点のままで古い。関数名で grep すること） |
 | `src/lib/format.js` | `formatYen` / `formatNum`（テスト済み） | 28 |
 | `src/lib/purchase.js` | `calcBulkPurchase` / `calcBulkSingleResource`（テスト済み） | 43 |
 | `src/main.tsx` | `StrictMode` でマウントするだけ | 11 |
@@ -376,7 +376,7 @@ WASM 回避を試した名残。Vite 7 では不要:
 - **縛りの数値**: `chPenalty(s, key)`（growth / cap / power。Lv の指数込み）、報酬は `chRewardMult(s, key)` と `chCapReward(completedChallenges)`。CH10/11 の能力別1/100は `applyStatGrowth` の先頭、CH14/15 は試合の `oppPower` と `myGoals`、CH9 は引退判定
 - **`computeIndividualStatCaps` の引数は 20個**（最後に `activeChallengeLv`）。呼び出しは8か所
 - **上位転生の段階倍率** `ascensionStageMult(ascensionCount)` は上限と伸びの両方で使う
-- **周回係数** `earlyGenPowerOf(gen)`（折れ線）。旧 `EARLY_GEN_POWER` 配列は消えた
+- **周回係数** `earlyGenPowerOf(gen)`（折れ線）。旧 `EARLY_GEN_POWER` 配列は消えた。上位転生前の相手の追随は `preAscOppChaseOf(gen)`（係数÷勝てる上限 `EARLY_GEN_WIN_CAP`）。**係数だけ変えて追随を 0.74 固定のままにすると詰む**（v0.8 の初回実装で実際に起きた）
 - **前世記憶のサルベージ** `salvageRateOf` / `salvageLevels` / `salvageFlags`。上位転生（`handleConfirmCreator` の ascend）の中だけで使う
 - **宇宙との交信技術** `COSMIC_STAGES` / `investCosmic(open)` / `challengeXenoEleven` / `laplaceActive(s)`。解放条件（トロフィー75%）は画面側の `cosmicOpen` で判定してハンドラに渡す
 - **人生をまたいで残すキーを足すとき**は、`createInitialState` の persistentPerks 読み取りに加えて、持ち越しの4か所（縛り開始・縛り棄権・上位転生・タイムリープ）に書く。目印は `challengeLevels: { ...(prev|workingPrev.challengeLevels || {}) },` の行
