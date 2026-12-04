@@ -884,7 +884,8 @@ const ENDINGS_DEF = [
   }
 ];
 
-// --- 縛り輪廻チャレンジ（CH1〜CH8・意味のある制約＋達成で永続報酬＋挑戦前資産保護） ---
+// --- 縛り輪廻チャレンジ（CH1〜CH16・意味のある制約＋達成で永続報酬＋挑戦前資産保護） ---
+// v0.8 で16種に増やし、各縛りに Lv.1〜10 の段階をつけた（Gemini 第7回答 §2-3）
 const CHALLENGES_DEF = [
   {
     id: 'ch_no_gear',
@@ -972,7 +973,104 @@ const CHALLENGES_DEF = [
     ruleText: '制約：道具・ブレイクスルー・地元クラブ・交流すべて禁止（終了後復元）',
     goalText: '目標：J1リーグカテゴリへ到達',
     rewardText: '永続報酬：全能力上限 +120 ＆ 全試合戦力 ×1.50倍 ＆ 結晶×1.3倍',
+  },
+  // --- v0.8 追加（Gemini 第7回答 §2-3）。報酬は rewards に数値で持たせ、chRewardMult でまとめて効かせる ---
+  {
+    id: 'ch_glass_knee',
+    penalties: { growth: 0.7, cap: 0.85, power: 0.85 },
+    code: 'CH9',
+    name: 'ガラスの膝',
+    ruleText: '制約：25歳0ヶ月で膝が壊れ、強制引退',
+    goalText: '目標：25歳になる前にJ2リーグへ到達',
+    rewardText: '永続報酬：全能力成長 ×1.15倍',
+    rewards: { growth: 1.15 },
+    checkGoal: (s) => (s.categoryId || 0) >= 10 && (s.age || 0) < 25
+  },
+  {
+    id: 'ch_half_lung',
+    penalties: { growth: 0.8, cap: 0.9, power: 0.85 },
+    statGrowth: { tec: 0.01, iq: 0.01 },
+    code: 'CH10',
+    name: '片肺の天才',
+    ruleText: '制約：技術と戦術の成長が1/100（フィジカルと決定力だけで押し切る）',
+    goalText: '目標：J3リーグ（プロ契約）へ到達',
+    rewardText: '永続報酬：全能力上限 +25',
+    rewards: { cap: 25 },
+    checkGoal: (s) => (s.categoryId || 0) >= 9
+  },
+  {
+    id: 'ch_slow_conductor',
+    penalties: { growth: 0.8, cap: 0.9, power: 0.85 },
+    statGrowth: { phy: 0.01, sht: 0.01 },
+    code: 'CH11',
+    name: '鈍足の司令塔',
+    ruleText: '制約：身体と決定力の成長が1/100（技術と戦術だけで試合を動かす）',
+    goalText: '目標：J3リーグ（プロ契約）へ到達',
+    rewardText: '永続報酬：全能力上限 +25',
+    rewards: { cap: 25 },
+    checkGoal: (s) => (s.categoryId || 0) >= 9
+  },
+  {
+    id: 'ch_true_loner',
+    bans: ['social', 'protege', 'charm'],
+    penalties: { growth: 0.5, cap: 0.72, power: 0.7 },
+    code: 'CH12',
+    name: '孤独な一匹狼',
+    ruleText: '制約：交流・恋愛・弟子・お守りがすべて使えない（終了後復元）',
+    goalText: '目標：欧州4大リーグ中堅クラブへ到達',
+    rewardText: '永続報酬：全試合戦力 ×1.20倍',
+    rewards: { power: 1.2 },
+    checkGoal: (s) => (s.categoryId || 0) >= 12
+  },
+  {
+    id: 'ch_bare_hands',
+    bans: ['gear', 'invest'],
+    penalties: { growth: 0.45, cap: 0.7, power: 0.65 },
+    code: 'CH13',
+    name: '裸一貫',
+    ruleText: '制約：道具・自己投資・資産運用・コンサル・ブランド事業の購入禁止（終了後復元）',
+    goalText: '目標：欧州4大リーグ中堅クラブへ到達',
+    rewardText: '永続報酬：獲得継承結晶 ×1.25倍',
+    rewards: { crystal: 1.25 },
+    checkGoal: (s) => (s.categoryId || 0) >= 12
+  },
+  {
+    id: 'ch_eternal_bench',
+    penalties: { growth: 0.55, cap: 0.8, power: 0.8 },
+    benchRate: 0.6,
+    code: 'CH14',
+    name: '永遠の補欠スタート',
+    ruleText: '制約：6割の試合はベンチスタート（途中出場ぶんしか戦力にならない）',
+    goalText: '目標：J1リーグカテゴリへ到達',
+    rewardText: '永続報酬：全試合戦力 ×1.20倍',
+    rewards: { power: 1.2 },
     checkGoal: (s) => (s.categoryId || 0) >= 11
+  },
+  {
+    id: 'ch_headwind',
+    penalties: { growth: 0.55, cap: 0.8, power: 0.8 },
+    oppMult: 1.35,
+    worstRoll: true,
+    code: 'CH15',
+    name: '逆風のジンクス',
+    ruleText: '制約：相手が常に1.35倍強く、自分の得点は2回振って悪いほうになる',
+    goalText: '目標：J1リーグカテゴリへ到達',
+    rewardText: '永続報酬：全能力成長 ×1.20倍 ＆ 全試合戦力 ×1.10倍',
+    rewards: { growth: 1.2, power: 1.1 },
+    checkGoal: (s) => (s.categoryId || 0) >= 11
+  },
+  {
+    id: 'ch_genesis_trial',
+    bans: ['gear', 'bt', 'club', 'social', 'protege', 'charm', 'invest'],
+    // エンドコンテンツ。上位転生で16種すべてを求められるので、最後に残る想定
+    penalties: { growth: 0.15, cap: 0.25, power: 0.25 },
+    code: 'CH16',
+    name: '創世の試練',
+    ruleText: '制約：すべての禁止＋成長・上限・戦力に極限の減衰（終了後復元）',
+    goalText: '目標：W杯日本代表・世界頂点へ到達',
+    rewardText: '永続報酬：全能力上限 +150 ＆ 成長 ×1.40倍 ＆ 戦力 ×1.40倍 ＆ 結晶 ×1.30倍',
+    rewards: { cap: 150, growth: 1.4, power: 1.4, crystal: 1.3 },
+    checkGoal: (s) => (s.categoryId || 0) >= 14
   }
 ];
 
@@ -983,12 +1081,41 @@ const chBans = (s, kind) => {
   if (!id) return false;
   return Boolean(CHALLENGES_DEF.find((c) => c.id === id)?.bans?.includes(kind));
 };
+// 縛りの段階（v0.8）。Lv が上がるほど減衰が指数で厳しくなる: 倍率 ^ (1 + 0.55 × (Lv-1))
+// Lv1 は従来どおり、Lv10 で指数 5.95（0.6 の縛りなら 0.048 倍）
+const CHALLENGE_MAX_LV = 10;
+const CHALLENGE_LV_EXP_STEP = 0.55;
+const challengeLvExp = (lv) => 1 + CHALLENGE_LV_EXP_STEP * (Math.max(1, Math.min(CHALLENGE_MAX_LV, lv || 1)) - 1);
 // 縛りの数値ペナルティ（growth / cap / power）。1未満の倍率
 const chPenalty = (s, key) => {
   const id = s?.activeChallenge;
   if (!id) return 1.0;
-  return CHALLENGES_DEF.find((c) => c.id === id)?.penalties?.[key] ?? 1.0;
+  const base = CHALLENGES_DEF.find((c) => c.id === id)?.penalties?.[key] ?? 1.0;
+  return Math.pow(base, challengeLvExp(s?.activeChallengeLv));
 };
+const activeChDefOf = (s) => (s?.activeChallenge ? CHALLENGES_DEF.find((c) => c.id === s.activeChallenge) : null);
+// その縛りを何Lvまで制覇したか。v0.7 以前の制覇は Lv1 として数える
+const clearedChLvOf = (s, id) =>
+  Math.max(s?.challengeLevels?.[id] || 0, s?.completedChallenges?.includes(id) ? 1 : 0);
+// 制覇した段階の合計から Lv1 ぶんを引いたもの（＝2段目以降の積み上げ）
+const challengeExtraLvSum = (s) =>
+  CHALLENGES_DEF.reduce((sum, c) => sum + Math.max(0, clearedChLvOf(s, c.id) - 1), 0);
+// v0.8 で足した縛り（rewards を持つもの）の報酬。growth / power / crystal は乗算、cap は加算。
+// growth と power には、2段目以降を制覇した数だけ上乗せがつく（1段ごとに +2% / +1.5%）
+const CHALLENGE_LV_GROWTH_BONUS = 0.02;
+const CHALLENGE_LV_POWER_BONUS = 0.015;
+const chRewardMult = (s, key) => {
+  let m = 1.0;
+  for (const c of CHALLENGES_DEF) {
+    const r = c.rewards?.[key];
+    if (r && s?.completedChallenges?.includes(c.id)) m *= r;
+  }
+  if (key === 'growth') m *= 1 + challengeExtraLvSum(s) * CHALLENGE_LV_GROWTH_BONUS;
+  if (key === 'power') m *= 1 + challengeExtraLvSum(s) * CHALLENGE_LV_POWER_BONUS;
+  return m;
+};
+const chCapReward = (completedChallenges = []) =>
+  CHALLENGES_DEF.reduce((sum, c) => sum + (c.rewards?.cap && completedChallenges.includes(c.id) ? c.rewards.cap : 0), 0);
 
 // --- 所属カテゴリ（全19段階：100周目神域バランス・円単位報酬） ---
 const CATEGORIES = [
@@ -3249,7 +3376,8 @@ const computeIndividualStatCaps = (
   completedChallenges = [],
   activeChallenge = null,
   protegeBonds = {},
-  age = 18
+  age = 18,
+  activeChallengeLv = 1
 ) => {
   const isFirstGen = generation === 1 && ascensionCount === 0;
   // 序盤はほとんど伸びず、8周を越えたところから加速する（S字）
@@ -3303,7 +3431,7 @@ const computeIndividualStatCaps = (
   const endingCapBonus =
     (unlockedEndings.includes('ed_euro_king') ? 14 : 0) + (unlockedEndings.includes('ed_parent_child') ? 20 : 0);
   const ch4CapBonus = completedChallenges.includes('ch_half_cap') ? 40 : 0;
-  const ch8CapBonus = completedChallenges.includes('ch_ascetic_god') ? 120 : 0;
+  const ch8CapBonus = (completedChallenges.includes('ch_ascetic_god') ? 120 : 0) + chCapReward(completedChallenges);
 
   let fusedBonus = 0;
   if (fusedGenomes.includes('fused_fantasista')) fusedBonus += 3;
@@ -3385,7 +3513,7 @@ const computeIndividualStatCaps = (
             : 1.0;
   const divineMult = 1 + (ascensionUpgrades.divine_cap_multiplier || 0) * 0.16;
   // 縛りの数値ペナルティ。定義側（CHALLENGES_DEF[].penalties）に持たせてある
-  const ch4Penalty = chPenalty({ activeChallenge }, 'cap');
+  const ch4Penalty = chPenalty({ activeChallenge, activeChallengeLv }, 'cap');
 
   // 30歳以降は「才能の器」そのものが縮む。
   //
@@ -3487,6 +3615,9 @@ const computeIndividualStatCaps = (
 
 // --- 限界超過時の段階的逓減成長計算 ---
 const applyStatGrowth = (s, key, rawDelta) => {
+  // CH10 / CH11（v0.8）: 特定の能力だけ伸びが1/100になる
+  const chStat = activeChDefOf(s)?.statGrowth?.[key];
+  if (chStat != null && rawDelta > 0) rawDelta *= chStat;
   const cur = s.stats[key] || 0;
   const cap = s.statCaps[key] || 10;
   const hasBreak = Boolean(s.breakthroughs?.limit_break_manual);
@@ -3583,6 +3714,7 @@ const getDrillEffectiveStats = (s, drill) => {
     (s.unlockedEndings?.includes('ed_j_legend') ? 1.12 : 1.0) *
     (s.unlockedEndings?.includes('ed_cosmic_god') ? 1.4 : 1.0) *
     (s.completedChallenges?.includes('ch_no_gear') ? 1.35 : 1.0) *
+    chRewardMult(s, 'growth') *
     ((s.zoneFeverMonths || 0) > 0 ? 2.2 : 1.0) *
     stage.growthMult;
 
@@ -4007,6 +4139,10 @@ export default function App() {
       const protege = { archetypeId: null, bondLv: 1 };
 
       const isTwilightChallenge = activeChallenge === 'ch_twilight_32';
+      // 縛りの段階（v0.8）。挑戦を始めるときだけ persistentPerks で渡ってくる
+      const activeChallengeLv = activeChallenge
+        ? Math.max(1, Math.min(CHALLENGE_MAX_LV, persistentPerks.activeChallengeLv || 1))
+        : 1;
       const startAge = isTwilightChallenge ? 32 : 5;
       const startCat = isTwilightChallenge ? 7 : 0;
 
@@ -4035,7 +4171,8 @@ export default function App() {
         completedChallenges,
         activeChallenge,
         protegeBonds,
-        startAge
+        startAge,
+        activeChallengeLv
       );
 
       const cosmicEngineStart = (ascUpgrades.cosmic_genesis_engine || 0) * 25;
@@ -4087,7 +4224,7 @@ export default function App() {
 
       const chObj = activeChallenge ? CHALLENGES_DEF.find((c) => c.id === activeChallenge) : null;
       const introMsg = chObj
-        ? `【縛りチャレンジ開始・${startAge}歳4月】${chObj.code}「${chObj.name}」に挑戦！（終了後は元の資産に完全復元）`
+        ? `【縛りチャレンジ開始・${startAge}歳4月】${chObj.code}「${chObj.name}」Lv.${activeChallengeLv} に挑戦！（終了後は元の資産に完全復元）`
         : generation === 1 && ascCount === 0
           ? `【第1周目・5歳4月】無名の補欠候補「${profile.playerName}」の人生が始まった！まずは上の『コーン・ドリブル』で基礎を鍛えよう！`
           : `【タイムリープ発動・5歳4月】頭脳と知識は大人だが、肉体はただの5歳児！成長期に合わせて再び世界の高みへ駆け上がろう！`;
@@ -4103,7 +4240,10 @@ export default function App() {
         completedTrials: [...completedTrials],
         unlockedEndings: [...unlockedEndings],
         completedChallenges: [...completedChallenges],
+        // 縛りごとの制覇Lv（v0.8）。人生をまたいで残す
+        challengeLevels: { ...(persistentPerks.challengeLevels || {}) },
         activeChallenge: activeChallenge || null,
+        activeChallengeLv,
         preChallengeSnapshot: preChallengeSnapshot || null,
         tacticalStyle: TACTICAL_STYLES[tacticalStyle] ? tacticalStyle : 'balanced',
         tacticalMastery,
@@ -4513,7 +4653,8 @@ export default function App() {
           parsed.completedChallenges || [],
           parsed.activeChallenge || null,
           parsed.protegeBonds || {},
-          capAgeOf(parsed)
+          capAgeOf(parsed),
+          parsed.activeChallengeLv || 1
         )
       };
       clampEquippedLists(merged);
@@ -4770,7 +4911,7 @@ export default function App() {
     const synHomeMult = syns.some((x) => x.id === 'syn_hometown_hero') ? 1.2 : 1.0;
     const edWorldMult = s.unlockedEndings?.includes('ed_world_myth') ? 1.25 : 1.0;
     const ch3Mult = s.completedChallenges?.includes('ch_lone_wolf') ? 1.4 : 1.0;
-    const ch8Mult = s.completedChallenges?.includes('ch_ascetic_god') ? 1.3 : 1.0;
+    const ch8Mult = (s.completedChallenges?.includes('ch_ascetic_god') ? 1.3 : 1.0) * chRewardMult(s, 'crystal');
     const intlCupMult = 1 + (s.intlCupsWon || 0) * 0.08;
 
     const totalMult =
@@ -4992,7 +5133,8 @@ export default function App() {
         s.completedChallenges,
         s.activeChallenge,
         s.protegeBonds,
-        capAgeOf(s)
+        capAgeOf(s),
+        s.activeChallengeLv || 1
       );
     },
     [pushToast, addZoneCharge]
@@ -5077,6 +5219,7 @@ export default function App() {
         (s.unlockedEndings?.includes('ed_j_legend') ? 1.12 : 1.0) *
         (s.unlockedEndings?.includes('ed_cosmic_god') ? 1.4 : 1.0) *
         (s.completedChallenges?.includes('ch_no_gear') ? 1.35 : 1.0) *
+        chRewardMult(s, 'growth') *
         ((s.zoneFeverMonths || 0) > 0 ? 2.2 : 1.0) *
         stage.growthMult;
 
@@ -5422,6 +5565,7 @@ export default function App() {
         (s.unlockedEndings?.includes('ed_cosmic_god') ? 1.3 : 1.0) *
         (s.completedChallenges?.includes('ch_pure_body') ? 1.3 : 1.0) *
         (s.completedChallenges?.includes('ch_ascetic_god') ? 1.5 : 1.0) *
+        chRewardMult(s, 'power') *
         (traits.includes('trait_cmf') ? 1.08 : 1.0) *
         (syns.some((x) => x.id === 'syn_total_orchestra') ? 1.15 : 1.0) *
         (syns.some((x) => x.id === 'syn_rival_eternal') ? 1.16 : 1.0) *
@@ -5548,7 +5692,16 @@ export default function App() {
       // 倍率が相手に反映されないので、実測で 250試合248勝になっていた。
       const OPP_CHASE = (s.ascensionCount || 0) >= 1 ? 0.45 : 0.74;
       const dynamicFloor = Math.max(oppCat.oppPower, rawMyPower * OPP_CHASE, rating * 0.5);
-      const oppPower = dynamicFloor * streakOppScale * (isCupMatch ? 1.15 : 1.0);
+      // CH14 ベンチスタート / CH15 逆風（v0.8）。
+      // ベンチの試合は途中出場ぶんしか効かないので、相手を相対的に重くして表す
+      const chMatchDef = activeChDefOf(s);
+      const benched = Boolean(chMatchDef?.benchRate) && nextRandom(s) < chMatchDef.benchRate;
+      const oppPower =
+        dynamicFloor *
+        streakOppScale *
+        (isCupMatch ? 1.15 : 1.0) *
+        (chMatchDef?.oppMult || 1.0) *
+        (benched ? 1.8 : 1.0);
 
       const ratio = myTeamPower / Math.max(1, oppPower);
 
@@ -5602,7 +5755,7 @@ export default function App() {
         return Math.min(6, k - 1);
       };
 
-      const myGoals = sampleGoals(myXg);
+      const myGoals = chMatchDef?.worstRoll ? Math.min(sampleGoals(myXg), sampleGoals(myXg)) : sampleGoals(myXg);
       const oppGoals = sampleGoals(oppXg);
       const isWin = myGoals > oppGoals;
       const isDraw = myGoals === oppGoals;
@@ -6360,16 +6513,21 @@ export default function App() {
           newState.completedChallenges,
           newState.activeChallenge,
           newState.protegeBonds,
-          capAgeOf(newState)
+          capAgeOf(newState),
+          newState.activeChallengeLv || 1
         );
       }
 
       // 縛りチャレンジ達成即判定
       if (newState.activeChallenge) {
         const chDef = CHALLENGES_DEF.find((c) => c.id === newState.activeChallenge);
-        if (chDef && !newState.completedChallenges.includes(chDef.id) && chDef.checkGoal(newState)) {
-          newState.completedChallenges = [...newState.completedChallenges, chDef.id];
-          const chMsg = `⚔️【縛りチャレンジ制覇】${chDef.code}「${chDef.name}」の目標を達成！（${chDef.rewardText}）`;
+        const runLv = newState.activeChallengeLv || 1;
+        if (chDef && clearedChLvOf(newState, chDef.id) < runLv && chDef.checkGoal(newState)) {
+          if (!newState.completedChallenges.includes(chDef.id)) {
+            newState.completedChallenges = [...newState.completedChallenges, chDef.id];
+          }
+          newState.challengeLevels = { ...(newState.challengeLevels || {}), [chDef.id]: runLv };
+          const chMsg = `⚔️【縛りチャレンジ制覇】${chDef.code}「${chDef.name}」Lv.${runLv} の目標を達成！（${chDef.rewardText}）`;
           newState.storyFlavor = chMsg;
           addLogMsg(newState, chMsg, 'levelup');
           // 達成した瞬間に手を止めて知らせる。
@@ -7564,8 +7722,10 @@ export default function App() {
       // 猶予を足したところを限界にする。素なら 28+12=40歳、
       // 鉄人をMAXまで積めば 58+12=70歳。寿命強化に意味が出る形にする。
       const hardAgeLimit = newState.age >= Math.max(40, (newState.maxRetireAge || 28) + 12);
+      // CH9 ガラスの膝（v0.8）
+      const glassKnee = newState.activeChallenge === 'ch_glass_knee' && newState.age >= 25;
 
-      if ((noContract || hardAgeLimit || selfEnded) && !newState.isRetired) {
+      if ((noContract || hardAgeLimit || selfEnded || glassKnee) && !newState.isRetired) {
         newState.isRetired = true;
         newState.unlocks.reincarnateTab = true;
         checkGenomeAwakening(newState);
@@ -7577,6 +7737,8 @@ export default function App() {
           ? '社会人リーグでも2シーズン続けて勝点が届かず、契約の話が来なくなり'
           : noContract
           ? `どのクラブからも契約の話が来なくなり（ピーク総合${formatNum(newState.peakRatingReached, 1)}→${formatNum(postDecayRating, 1)}）`
+          : glassKnee
+          ? '25歳の春、膝が限界を迎え'
           : `肉体の限界（${newState.age}歳）を迎え`;
         addLogMsg(
           newState,
@@ -7870,6 +8032,7 @@ export default function App() {
     const def = FORESIGHT_DEF.find((d) => d.id === defId);
     if (!def) return;
     setGameState((prev) => {
+      if (chBans(prev, 'invest')) return prev;
       const curLv = prev[def.id] || 0;
       if (curLv >= def.maxLv) return prev;
       const calc = calcBulkPurchase(
@@ -7932,6 +8095,7 @@ export default function App() {
 
   const buySignatureBrand = () => {
     setGameState((prev) => {
+      if (chBans(prev, 'invest')) return prev;
       const curLv = prev.brandProjects?.sig_brand || 0;
       const maxLv = SIG_BRAND.maxLv;
       if (curLv >= maxLv) return prev;
@@ -8060,6 +8224,7 @@ export default function App() {
   // 実践戦術コンサルティング。1x/10x/MAX の buyAmount に合わせて続けて買う
   const buyConsulting = () => {
     setGameState((prev) => {
+      if (chBans(prev, 'invest')) return prev;
       const want = buyAmount === 'max' ? 999 : Number(buyAmount) || 1;
       let money = prev.money;
       let count = prev.consultCount || 0;
@@ -8091,6 +8256,7 @@ export default function App() {
 
   const buyEndlessInvest = (id, label, baseG, basePt) => {
     setGameState((prev) => {
+      if (chBans(prev, 'invest')) return prev;
       const curLv = prev.endlessInvest?.[id] || 0;
       const calc = calcBulkPurchase(
         curLv,
@@ -8130,7 +8296,8 @@ export default function App() {
         next.completedChallenges,
         next.activeChallenge,
         next.protegeBonds,
-        capAgeOf(next)
+        capAgeOf(next),
+        next.activeChallengeLv || 1
       );
       addLogMsg(next, `🏛️【青空FC財団】「${label}」Lv.${calc.nextLv}（+${calc.count}Lv）`, 'info');
       return next;
@@ -8153,6 +8320,7 @@ export default function App() {
       if (!arch) return prev;
       // 今世すでに弟子がいるなら変更不可
       if (prev.protege?.archetypeId) return prev;
+      if (chBans(prev, 'protege')) return prev;
       const next = {
         ...prev,
         protege: { archetypeId: archId, bondLv: 1 },
@@ -8462,6 +8630,7 @@ export default function App() {
   // --- お守り装備トグル ---
   const toggleEquipCharm = (charmId) => {
     setGameState((prev) => {
+      if (chBans(prev, 'charm')) return prev;
       if (!prev.unlockedCharms.includes(charmId)) return prev;
       const exists = prev.equippedCharms.includes(charmId);
       if (exists) {
@@ -8519,7 +8688,8 @@ export default function App() {
           prev.completedChallenges,
           prev.activeChallenge,
           prev.protegeBonds,
-          capAgeOf(prev)
+          capAgeOf(prev),
+          prev.activeChallengeLv || 1
         )
       };
       const msg = `🔄【コンバート】${POSITIONS[posId].name}として出場することにした。`;
@@ -8567,7 +8737,8 @@ export default function App() {
   };
 
   // --- 縛り輪廻チャレンジ開始（挑戦前の全資産スナップショットを保存！） ---
-  const startChallengeRun = (chDef) => {
+  const startChallengeRun = (chDef, lv = 1) => {
+    const runLv = Math.max(1, Math.min(CHALLENGE_MAX_LV, lv));
     setGameState((prev) => {
       const snapshot = {
         legacyPoints: prev.legacyPoints,
@@ -8646,8 +8817,9 @@ export default function App() {
           completedTrials: [...(prev.completedTrials || [])]
         },
         prev.unlockedCharms,
-        prev.equippedCharms,
+        (chDef.bans || []).includes('charm') ? [] : prev.equippedCharms,
         {
+          activeChallengeLv: runLv,
           posEventsDone: [...(prev.posEventsDone || [])],
           posEventCaps: { ...(prev.posEventCaps || {}) },
           rivalPerksUnlocked: [...(prev.rivalPerksUnlocked || [])],
@@ -8671,6 +8843,7 @@ export default function App() {
           cryptoLv: prev.cryptoLv || 0,
           manualBuyMax: { ...(prev.manualBuyMax || {}) },
         customClubNames: { ...(prev.customClubNames || {}) },
+        challengeLevels: { ...(prev.challengeLevels || {}) },
         seenEuroIntros: [...(prev.seenEuroIntros || [])],
         ...mentalAgeCarry(prev),
         equippedTitle: prev.equippedTitle || null,
@@ -8691,7 +8864,7 @@ export default function App() {
       };
     });
     setBottomTab('matches');
-    pushToast(`⚔️ チャレンジ開始: ${chDef.code}`, `${chDef.ruleText}（終了後に元資産へ完全復元）`, 'rose');
+    pushToast(`⚔️ チャレンジ開始: ${chDef.code} Lv.${runLv}`, `${chDef.ruleText}（終了後に元資産へ完全復元）`, 'rose');
   };
 
   // --- 縛りチャレンジの途中棄権＆元資産完全復元 ---
@@ -8772,6 +8945,7 @@ export default function App() {
           cryptoLv: snap ? snap.cryptoLv || 0 : prev.cryptoLv || 0,
           manualBuyMax: { ...(prev.manualBuyMax || {}) },
         customClubNames: { ...(prev.customClubNames || {}) },
+        challengeLevels: { ...(prev.challengeLevels || {}) },
         seenEuroIntros: [...(prev.seenEuroIntros || [])],
         ...mentalAgeCarry(prev),
         equippedTitle: prev.equippedTitle || null,
@@ -8828,7 +9002,8 @@ export default function App() {
         prev.completedChallenges,
         prev.activeChallenge,
         prev.protegeBonds,
-        capAgeOf(prev)
+        capAgeOf(prev),
+        prev.activeChallengeLv || 1
       );
 
       const nextQol = {
@@ -8896,7 +9071,8 @@ export default function App() {
         prev.completedChallenges,
         prev.activeChallenge,
         prev.protegeBonds,
-        capAgeOf(prev)
+        capAgeOf(prev),
+        prev.activeChallengeLv || 1
       );
 
       const next = {
@@ -8988,7 +9164,6 @@ export default function App() {
 
     const profile = {
       playerName: creatorModal.playerName.trim() || '蒼井 翼',
-      bodyType: creatorModal.bodyType,
       position: creatorModal.position,
       bodyType: canChooseBody(creatorModal.mode) ? creatorModal.bodyType : gameState.bodyType,
       hometown: canChooseHometown(creatorModal.mode) ? creatorModal.hometown || null : gameState.hometown || null
@@ -9119,6 +9294,7 @@ export default function App() {
             cryptoLv: workingPrev.cryptoLv || 0,
             manualBuyMax: { ...(workingPrev.manualBuyMax || {}) },
         customClubNames: { ...(workingPrev.customClubNames || {}) },
+        challengeLevels: { ...(workingPrev.challengeLevels || {}) },
         seenEuroIntros: [...(workingPrev.seenEuroIntros || [])],
         ...mentalAgeCarry(workingPrev),
         equippedTitle: workingPrev.equippedTitle || null,
@@ -9258,6 +9434,7 @@ export default function App() {
             cryptoLv: workingPrev.cryptoLv || 0,
             manualBuyMax: { ...(workingPrev.manualBuyMax || {}) },
         customClubNames: { ...(workingPrev.customClubNames || {}) },
+        challengeLevels: { ...(workingPrev.challengeLevels || {}) },
         seenEuroIntros: [...(workingPrev.seenEuroIntros || [])],
         ...mentalAgeCarry(workingPrev),
         equippedTitle: workingPrev.equippedTitle || null,
@@ -9516,10 +9693,9 @@ export default function App() {
   const trophyTotal = trophySections.reduce((a, b) => a + b.total, 0);
   const trophyPct = trophyTotal > 0 ? Math.round((trophyDone / trophyTotal) * 100) : 0;
 
-  const activeChDone = Boolean(
-    activeChObj && !gameState.completedChallenges?.includes(activeChObj.id) && activeChObj.checkGoal(gameState)
-  );
-  const activeChCleared = Boolean(activeChObj && gameState.completedChallenges?.includes(activeChObj.id));
+  const activeChRunLv = gameState.activeChallengeLv || 1;
+  const activeChCleared = Boolean(activeChObj && clearedChLvOf(gameState, activeChObj.id) >= activeChRunLv);
+  const activeChDone = Boolean(activeChObj && !activeChCleared && activeChObj.checkGoal(gameState));
 
   const isEuroStage = gameState.categoryId >= 12;
   const activeEuroObj = EURO_COUNTRIES[gameState.euroCountry] || EURO_COUNTRIES.england;
@@ -9925,7 +10101,7 @@ ${activeChObj.rewardText}`}
                     : 'bg-rose-950 border-rose-500 text-rose-200'
               }`}
             >
-              縛り:{activeChObj.code}{' '}
+              縛り:{activeChObj.code} Lv.{activeChRunLv}{' '}
               {activeChCleared
                 ? '✅ 制覇済'
                 : activeChDone
@@ -11929,7 +12105,7 @@ ${activeChObj.rewardText}`}
                               : 'bg-slate-900 border-slate-700 text-slate-400 hover:text-slate-200'
                           }`}
                         >
-                          ⚔️ 縛りチャレンジ({gameState.completedChallenges?.length || 0}/8)
+                          ⚔️ 縛りチャレンジ({gameState.completedChallenges?.length || 0}/{CHALLENGES_DEF.length})
                         </button>
                       )}
                     </div>
@@ -12245,10 +12421,17 @@ ${activeChObj.rewardText}`}
                         )}
                       </div>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-1">
-                        {CHALLENGES_DEF.filter((ch) => !hideCompleted || !gameState.completedChallenges?.includes(ch.id)).map(
+                        {CHALLENGES_DEF.filter(
+                          (ch) => !hideCompleted || clearedChLvOf(gameState, ch.id) < CHALLENGE_MAX_LV
+                        ).map(
                           (ch) => {
-                            const done = gameState.completedChallenges?.includes(ch.id);
+                            // 段階制（v0.8）。制覇した次のLvに挑める
+                            const clearedLv = clearedChLvOf(gameState, ch.id);
+                            const done = clearedLv > 0;
                             const active = gameState.activeChallenge === ch.id;
+                            const nextLv = Math.min(CHALLENGE_MAX_LV, clearedLv + 1);
+                            const lvExp = challengeLvExp(nextLv);
+                            const fmtPen = (v) => formatNum(Math.pow(v ?? 1, lvExp), 3);
                             return (
                               <div
                                 key={ch.id}
@@ -12266,20 +12449,31 @@ ${activeChObj.rewardText}`}
                                       {ch.code}: {ch.name}
                                     </span>
                                     <span className="font-mono text-[8px]">
-                                      {done ? '✅ 制覇済' : active ? '🔥 挑戦中' : '未制覇'}
+                                      {active
+                                        ? `🔥 Lv.${gameState.activeChallengeLv || 1} 挑戦中`
+                                        : done
+                                          ? `✅ Lv.${clearedLv} 制覇`
+                                          : '未制覇'}
                                     </span>
                                   </div>
                                   <div className="text-[8px] text-rose-300 mt-0.5">{ch.ruleText}</div>
                                   <div className="text-[8px] text-slate-400">{ch.goalText}</div>
                                   <div className="text-[8px] text-amber-300 mt-0.5">{ch.rewardText}</div>
+                                  {!active && clearedLv < CHALLENGE_MAX_LV && (
+                                    <div className="text-[8px] text-slate-500 mt-0.5 tabular-nums">
+                                      Lv.{nextLv} の減衰：成長×{fmtPen(ch.penalties?.growth)} ／ 上限×
+                                      {fmtPen(ch.penalties?.cap)} ／ 戦力×{fmtPen(ch.penalties?.power)}
+                                      {nextLv >= 2 ? '（2段目以降の制覇1つごとに 成長+2%・戦力+1.5%）' : ''}
+                                    </div>
+                                  )}
                                 </div>
-                                {!done && !active && (
+                                {!active && clearedLv < CHALLENGE_MAX_LV && (
                                   <button
-                                    onClick={() => startChallengeRun(ch)}
+                                    onClick={() => startChallengeRun(ch, nextLv)}
                                     disabled={Boolean(gameState.activeChallenge)}
                                     className="mt-1 py-0.5 bg-rose-800 hover:bg-rose-700 disabled:opacity-40 text-white font-bold text-[8.5px] cursor-pointer"
                                   >
-                                    この縛りで輪廻スタート（資産保護付）
+                                    Lv.{nextLv} で輪廻スタート（資産保護付）
                                   </button>
                                 )}
                               </div>
