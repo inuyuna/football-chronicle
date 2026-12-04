@@ -3474,6 +3474,21 @@ const earlyGenPowerOf = (gen) => {
   return 1.0;
 };
 
+// 上位転生前の「勝てる上限」（戦力比の上限）。旧 v0.7 の値をそのまま残す。
+// 1周目 0.30（ほぼ勝てない）→ 7周目 1.08（勝ち越しが見える）→ 9周目以降 1.35。
+//
+// v0.8 で周回係数を30周目まで緩やかにしたとき、相手の追随（係数前の出力 ×0.74）を
+// そのままにしていたので、係数が 0.74 を超える22周目まで戦力比が1を超えられなかった。
+// 実測（22周）で全周回が社会人リーグ止まり・勝率1〜31%・上位転生ゼロになった。
+// 追随の割合を「係数 ÷ 勝てる上限」にして、勝率の伸び方は v0.7 と同じに戻す。
+// 周回係数はカテゴリ固有の相手（壁）に対してだけ効く＝上のリーグへ上がる速さだけが遅くなる
+const EARLY_GEN_WIN_CAP = [0.3, 0.54, 0.62, 0.7, 0.81, 0.95, 1.08, 1.24];
+const PRE_ASC_WIN_CAP = 1.35;
+const preAscOppChaseOf = (gen) => {
+  const cap = EARLY_GEN_WIN_CAP[(gen || 1) - 1] ?? PRE_ASC_WIN_CAP;
+  return Math.min(0.74, earlyGenPowerOf(gen) / cap);
+};
+
 // 上位転生の段階倍率（第2段階 ×2.5 / 第3 ×7 / 第4 ×20 / 第5 ×60）。
 // v0.8 から能力上限だけでなく練習の伸びにも同じ倍率を掛ける。
 // 上限にだけ掛けていたので、第5段階で上限が能力の約470倍になり、
@@ -5838,8 +5853,11 @@ export default function App() {
       //
       // 旧式は rating（能力値の合計）の 0.62倍だった。
       // 倍率が相手に反映されないので、実測で 250試合248勝になっていた。
-      const OPP_CHASE = (s.ascensionCount || 0) >= 1 ? 0.45 : 0.74;
-      const dynamicFloor = Math.max(oppCat.oppPower, rawMyPower * OPP_CHASE, rating * 0.5);
+      // 上位転生前の追随の割合は周回で変わる（preAscOppChaseOf）。30周目以降は 0.74
+      const OPP_CHASE = (s.ascensionCount || 0) >= 1 ? 0.45 : preAscOppChaseOf(s.generation || 1);
+      // 総合力の下限にも周回係数を掛ける。掛けないと係数が小さい周回でこちらが勝てる上限を割り込む
+      const ratingOpp = rating * 0.5 * earlyGenScale;
+      const dynamicFloor = Math.max(oppCat.oppPower, rawMyPower * OPP_CHASE, ratingOpp);
       // CH14 ベンチスタート / CH15 逆風（v0.8）。
       // ベンチの試合は途中出場ぶんしか効かないので、相手を相対的に重くして表す
       const chMatchDef = activeChDefOf(s);
@@ -5878,10 +5896,10 @@ export default function App() {
         rawMyPower,
         earlyGenScale,
         myTeamPower,
-        oppChase: OPP_CHASE,
+        oppChase: Math.round(OPP_CHASE * 1000) / 1000,
         catOpp: oppCat.oppPower,
         chaseOpp: rawMyPower * OPP_CHASE,
-        ratingOpp: rating * 0.5,
+        ratingOpp,
         streakOppScale,
         isCupMatch,
         oppPower,
@@ -12895,7 +12913,7 @@ ${activeChObj.rewardText}`}
                                 <Row label="＝ 自分の戦力" value={formatNum(b.myTeamPower, 1)} strong />
                                 <Row label="相手：カテゴリの基準値" value={formatNum(b.catOpp, 1)} />
                                 <Row label={`相手：こちらの出力×${b.oppChase}`} value={formatNum(b.chaseOpp, 1)} />
-                                <Row label="相手：総合力×0.5" value={formatNum(b.ratingOpp, 1)} />
+                                <Row label="相手：総合力×0.5×周回係数" value={formatNum(b.ratingOpp, 1)} />
                                 <Row
                                   label={`相手：連勝補正${b.isCupMatch ? '・カップ戦×1.15' : ''}`}
                                   value={`×${fx(b.streakOppScale)}`}
