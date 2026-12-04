@@ -97,7 +97,7 @@ const LEGACY_SAVE_KEYS = [
   'football_chronicle_v14_save',
   'football_chronicle_v13_save'
 ];
-const CURRENT_TUTORIAL_VERSION = 14;
+const CURRENT_TUTORIAL_VERSION = 15;
 
 // 周回ごとに能力上限の土台が何倍になるか。
 //
@@ -10426,9 +10426,9 @@ ${activeChObj.rewardText}`}
           <button
             onClick={() => setTutorialModalOpen(true)}
             className="px-1.5 py-0.5 text-[9.5px] font-mono bg-indigo-950 border border-indigo-600 text-indigo-200 hover:text-white cursor-pointer"
-            title="v0.7 ガイドを表示"
+            title="v0.8 ガイドを表示"
           >
-            v0.7
+            v0.8
           </button>
           <button
             onClick={() => {
@@ -13218,7 +13218,7 @@ ${activeChObj.rewardText}`}
           <div className="bg-slate-900 border border-amber-400 max-w-md w-full p-3.5 space-y-2.5 text-xs">
             <div className="flex items-center justify-between border-b border-slate-800 pb-1.5">
               <span className="font-bold text-sm text-amber-300">
-                ⚽ Football Chronicle v0.7 — シーズンと勝点
+                ⚽ Football Chronicle v0.8 — 地元と、並行世界の記憶
               </span>
               <span className="text-[9px] font-mono px-1.5 py-0.5 bg-cyan-950 border border-cyan-500 text-cyan-200">
                 GUIDE
@@ -13252,6 +13252,17 @@ ${activeChObj.rewardText}`}
                   1周目は練習3つと試合だけ。練習AUTOと道具は2周目、確信は3周目、⚙方針・自動化は12周目から。
                   増えたときは、その周の始めに知らせます。上位転生を経ていれば全部開いています。
                   すでに買った道具や強化は、周回が足りなくてもそのまま使えます。
+                </p>
+              </div>
+
+              <div className="bg-slate-950 border border-violet-900/70 p-2 space-y-1">
+                <div className="font-bold text-violet-300">④ v0.8 で増えたもの</div>
+                <p>
+                  生まれる町（47都道府県）を選べます。体格と地元は、一度決めると次の人生でも同じです（結晶強化で変えられます）。
+                  前の世界の記憶が、進路・初めての移籍・結婚・引退の場面で語られます。
+                  縛りチャレンジは16種になり、それぞれ Lv.10 まで段階があります。
+                  上位転生で手放す前世の資産は、聖杯「前世記憶のサルベージ」で持っていける割合を増やせます。
+                  第2段階でトロフィーを75%集めると「宇宙との交信技術」が開きます。
                 </p>
               </div>
 
