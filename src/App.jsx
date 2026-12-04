@@ -1377,10 +1377,32 @@ const LOCAL_CLUB_TIER_COST = { g: 35000, pt: 140, growth: 2.25 };
 const LOCAL_CLUB_MEMORY_DISCOUNT_PER_LV = 0.08;
 const localClubMemoryMult = (s) =>
   1 - LOCAL_CLUB_MEMORY_DISCOUNT_PER_LV * (Math.min(7, Math.max(1, s?.localClubMemoryLv || 1)) - 1);
+// 資金の費用は年俸に連動させる（v0.8 / Gemini 第7回答 §3-7 案C）。
+// オーナー「億とか兆単位のカネの使い道欲しい」。v0.7 までは数万〜数百万円のままで、
+// 年俸が億を超えるとただ同然だった。年俸 500万円を基準に、それを超えたぶん比例して高くなる。
+const LOCAL_CLUB_SCALE_REF_SALARY = 5000000;
+const localClubMoneyScale = (s) => Math.max(1, (s?.contract?.annual || 0) / LOCAL_CLUB_SCALE_REF_SALARY);
+// --- 実践戦術コンサルティング（v0.8 / Gemini 第7回答 §3-7 案B）---
+// オーナー「億とか兆単位のカネの使い道欲しい。金だけあっても確信不足で買えないみたいなシチュエーションが多すぎる。」
+// 資金だけを払って確信を買う。1回の値段は年俸の25%（最低100万円）で、この人生で買うたびに1.25倍に上がる。
+// 得られる確信は「1回の基準額 ÷ 2万円」で一定（値段だけが上がる）。人生ごとに回数はリセット
+const CONSULT_MIN_PRICE = 1000000;
+const CONSULT_SALARY_RATIO = 0.25;
+const CONSULT_PRICE_GROWTH = 1.25;
+const CONSULT_YEN_PER_CONVICTION = 20000;
+const consultBaseOf = (s) => Math.max(CONSULT_MIN_PRICE, Math.floor((s?.contract?.annual || 0) * CONSULT_SALARY_RATIO));
+const consultPriceOf = (s) => Math.floor(consultBaseOf(s) * Math.pow(CONSULT_PRICE_GROWTH, s?.consultCount || 0));
+const consultGainOf = (s) => Math.floor(consultBaseOf(s) / CONSULT_YEN_PER_CONVICTION);
+
+/** 同僚・施設・クラブ昇格の費用の倍率。資金は年俸連動×記憶割引、確信は記憶割引だけ */
+const localClubCostMult = (s) => {
+  const mem = localClubMemoryMult(s);
+  return { g: localClubMoneyScale(s) * mem, pt: mem };
+};
 const localClubTierCost = (s) => {
   const m = localClubMemoryMult(s);
   return {
-    g: Math.floor(LOCAL_CLUB_TIER_COST.g * m),
+    g: Math.floor(LOCAL_CLUB_TIER_COST.g * m * localClubMoneyScale(s)),
     pt: Math.floor(LOCAL_CLUB_TIER_COST.pt * m),
     growth: LOCAL_CLUB_TIER_COST.growth
   };
@@ -4158,6 +4180,7 @@ export default function App() {
         totalTimeLeaps: persistentPerks.totalTimeLeaps ?? 0,
         mentalAgeEstimated: Boolean(persistentPerks.mentalAgeEstimated),
         lifeStartAge: startAge,
+        consultCount: 0,
         equippedTitle: persistentPerks.equippedTitle || null,
         euroCountry: 'england',
 
@@ -6511,8 +6534,9 @@ export default function App() {
               const lv = newState.clubMates?.[mate.id] || 1;
               if (lv >= mate.maxLv) continue;
               if (!autoBuyAllowed(newState, mate.id, lv + 1)) continue;
-              const g = Math.floor(mate.baseG * Math.pow(mate.growth, lv));
-              const pt = Math.floor(mate.basePt * Math.pow(mate.growth, lv));
+              const cm = localClubCostMult(newState);
+              const g = Math.floor(mate.baseG * cm.g * Math.pow(mate.growth, lv));
+              const pt = Math.floor(mate.basePt * cm.pt * Math.pow(mate.growth, lv));
               if (newState.money >= g * 1.5 && newState.tactics >= pt * 1.3) {
                 newState.money -= g;
                 newState.tactics = Number((newState.tactics - pt).toFixed(1));
@@ -6525,8 +6549,9 @@ export default function App() {
               const lv = newState.clubFacilities?.[fac.id] || 0;
               if (lv >= fac.maxLv) continue;
               if (!autoBuyAllowed(newState, fac.id, lv + 1)) continue;
-              const g = Math.floor(fac.baseG * Math.pow(fac.growth, lv));
-              const pt = Math.floor(fac.basePt * Math.pow(fac.growth, lv));
+              const cm = localClubCostMult(newState);
+              const g = Math.floor(fac.baseG * cm.g * Math.pow(fac.growth, lv));
+              const pt = Math.floor(fac.basePt * cm.pt * Math.pow(fac.growth, lv));
               if (newState.money >= g * 1.5 && newState.tactics >= pt * 1.3) {
                 newState.money -= g;
                 newState.tactics = Number((newState.tactics - pt).toFixed(1));
@@ -7940,8 +7965,8 @@ export default function App() {
         buyAmount,
         prev.money,
         prev.tactics,
-        mate.baseG,
-        mate.basePt,
+        Math.floor(mate.baseG * localClubCostMult(prev).g),
+        Math.floor(mate.basePt * localClubCostMult(prev).pt),
         mate.growth
       );
       if (calc.count === 0) return prev;
@@ -7971,8 +7996,8 @@ export default function App() {
         buyAmount,
         prev.money,
         prev.tactics,
-        fac.baseG,
-        fac.basePt,
+        Math.floor(fac.baseG * localClubCostMult(prev).g),
+        Math.floor(fac.basePt * localClubCostMult(prev).pt),
         fac.growth
       );
       if (calc.count === 0) return prev;
@@ -8021,6 +8046,38 @@ export default function App() {
   };
 
   // --- 青空FC・無制限財団投資（1x / 10x / MAX統一） ---
+  // 実践戦術コンサルティング。1x/10x/MAX の buyAmount に合わせて続けて買う
+  const buyConsulting = () => {
+    setGameState((prev) => {
+      const want = buyAmount === 'max' ? 999 : Number(buyAmount) || 1;
+      let money = prev.money;
+      let count = prev.consultCount || 0;
+      let gained = 0;
+      let bought = 0;
+      while (bought < want) {
+        const price = consultPriceOf({ ...prev, consultCount: count });
+        if (money < price) break;
+        money -= price;
+        gained += consultGainOf(prev);
+        count += 1;
+        bought += 1;
+      }
+      if (bought === 0) return prev;
+      const next = {
+        ...prev,
+        money,
+        tactics: Number(((prev.tactics || 0) + gained).toFixed(1)),
+        consultCount: count
+      };
+      addLogMsg(
+        next,
+        `📈【戦術コンサル】世界中のアナリストを私費で雇った（${bought}回）。確信 +${formatNum(gained)}`,
+        'info'
+      );
+      return next;
+    });
+  };
+
   const buyEndlessInvest = (id, label, baseG, basePt) => {
     setGameState((prev) => {
       const curLv = prev.endlessInvest?.[id] || 0;
@@ -11091,6 +11148,26 @@ ${activeChObj.rewardText}`}
                         })}
                       </div>
 
+                      {canConviction && (
+                        <div className="bg-slate-950 border border-indigo-900/70 p-1.5 flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="text-[9px] font-bold text-indigo-200">📈 実践戦術コンサルティング</div>
+                            <div className="text-[8.5px] text-slate-400 leading-snug">
+                              世界中のアナリストを私費で雇い、お金で経験と確信を買う。値段は年俸の25%から、この人生で買うたびに1.25倍
+                              {(gameState.consultCount || 0) > 0 && `（この人生で${gameState.consultCount}回）`}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={buyConsulting}
+                            disabled={gameState.money < consultPriceOf(gameState)}
+                            className="px-2 py-1 bg-indigo-700 hover:bg-indigo-600 disabled:opacity-45 text-white font-mono text-[8.5px] font-bold cursor-pointer shrink-0 tabular-nums"
+                          >
+                            {formatYen(consultPriceOf(gameState))} → 確信+{formatNum(consultGainOf(gameState))}
+                          </button>
+                        </div>
+                      )}
+
                       {canGear && (
                         <div className="bg-slate-950 border border-slate-800 p-1.5 space-y-1">
                           <div className="text-[9px] font-bold text-slate-300">
@@ -11257,7 +11334,7 @@ ${activeChObj.rewardText}`}
                               （Lv2 欧州中堅／Lv3・4 欧州CC強豪／Lv5・6 {localClubReqCatName(6)}／Lv7 {localClubReqCatName(7)}）。
                               {(gameState.localClubMemoryLv || 1) > 1 && (
                                 <span className="text-emerald-200">
-                                  {' '}前の人生でLv.{gameState.localClubMemoryLv}まで育てた記憶があるので、昇格費用が
+                                  {' '}前の人生でLv.{gameState.localClubMemoryLv}まで育てた記憶があるので、昇格・同僚・施設の費用が
                                   {Math.round((1 - localClubMemoryMult(gameState)) * 100)}%安い。
                                 </span>
                               )}
@@ -11286,12 +11363,12 @@ ${activeChObj.rewardText}`}
                               buyAmount,
                               gameState.money,
                               gameState.tactics,
-                              m.baseG,
-                              m.basePt,
+                              Math.floor(m.baseG * localClubCostMult(gameState).g),
+                              Math.floor(m.basePt * localClubCostMult(gameState).pt),
                               m.growth
                             );
-                            const singleG = Math.floor(m.baseG * Math.pow(m.growth, mLv));
-                            const singlePt = Math.floor(m.basePt * Math.pow(m.growth, mLv));
+                            const singleG = Math.floor(Math.floor(m.baseG * localClubCostMult(gameState).g) * Math.pow(m.growth, mLv));
+                            const singlePt = Math.floor(Math.floor(m.basePt * localClubCostMult(gameState).pt) * Math.pow(m.growth, mLv));
                             const ok = !isSoloDisabledByCh && !isMax && calc.count > 0;
                             return (
                               <button
@@ -11335,12 +11412,12 @@ ${activeChObj.rewardText}`}
                               buyAmount,
                               gameState.money,
                               gameState.tactics,
-                              f.baseG,
-                              f.basePt,
+                              Math.floor(f.baseG * localClubCostMult(gameState).g),
+                              Math.floor(f.basePt * localClubCostMult(gameState).pt),
                               f.growth
                             );
-                            const singleG = Math.floor(f.baseG * Math.pow(f.growth, fLv));
-                            const singlePt = Math.floor(f.basePt * Math.pow(f.growth, fLv));
+                            const singleG = Math.floor(Math.floor(f.baseG * localClubCostMult(gameState).g) * Math.pow(f.growth, fLv));
+                            const singlePt = Math.floor(Math.floor(f.basePt * localClubCostMult(gameState).pt) * Math.pow(f.growth, fLv));
                             const ok = !isSoloDisabledByCh && !isMax && calc.count > 0;
                             return (
                               <button
