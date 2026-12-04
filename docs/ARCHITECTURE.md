@@ -1,6 +1,6 @@
 # ARCHITECTURE — Football Chronicle の現在地
 
-最終更新: 2026-12-04 / 対象: `src/App.jsx` 13,085行（v0.7.1）
+最終更新: 2026-12-04 / 対象: `src/App.jsx` 14,032行（v0.8.0）
 
 このファイルは「いまコードがどうなっているか」の地図。
 「どう直すか」は [REFACTOR_PLAN.md](REFACTOR_PLAN.md)、「ゲームのルール」は [GAME_SPEC.md](GAME_SPEC.md) に分けてある。
@@ -14,7 +14,7 @@
 
 | ファイル | 役割 | 行数 |
 |---|---|---|
-| `src/App.jsx` | データ定義・ゲームエンジン・UI の全部 | **13,184**（v0.7.2 時点。下の行範囲表は v0.35 時点のままで古い） |
+| `src/App.jsx` | データ定義・ゲームエンジン・UI の全部 | **14,032**（v0.8.0 時点。下の行範囲表は v0.35 時点のままで古い。関数名で grep すること） |
 | `src/lib/format.js` | `formatYen` / `formatNum`（テスト済み） | 28 |
 | `src/lib/purchase.js` | `calcBulkPurchase` / `calcBulkSingleResource`（テスト済み） | 43 |
 | `src/main.tsx` | `StrictMode` でマウントするだけ | 11 |
@@ -328,6 +328,7 @@ WASM 回避を試した名残。Vite 7 では不要:
 | `seasonCalendar.js` | v0.7 の年間大会カレンダー。リーグ戦数・勝点ライン・カップ戦・W杯・ベンチ・1試合の係数。React 非依存の純粋関数 |
 | `clubNames.js` | v0.7.1。所属の枠ごとの架空のチーム・学校名。「蒼空」は地元の町の置き場所（v0.7.2） |
 | `hometowns.js` | v0.7.2。地元の47都道府県と架空の町。`localizeName` / `homeClubNameOf` / `hometownLabel` |
+| `parallelWorld.js` | v0.8。並行世界の記憶。`recordParallelWorld`（人生の要約を積む）と、進路・初移籍・結婚・引退の文章 `pwCareerText` / `pwEuroText` / `pwMarriageText` / `pwRetireText` |
 
 ### state に増えたキー
 
@@ -350,6 +351,12 @@ WASM 回避を試した名残。Vite 7 では不要:
 | `hometown` | v0.7.2。地元の都道府県 id（src/data/hometowns.js）。null は架空の蒼空市。名前と文章だけに効く。人生をまたいで固定（`hometown_move` で選び直せる） |
 | `seenEuroIntros` | v0.7.2。移籍の文章を見た欧州の国の id。人生をまたいで残る（`euroIntroEnding` / `enterEuroCountry`） |
 | `localClubMemoryLv` | v0.7.2。それまでの人生で蒼空FCを育てた最高Lv。クラブ昇格の費用割引だけに使う（`localClubTierCost`） |
+| `totalMentalAgeMonths` / `totalTimeLeaps` / `mentalAgeEstimated` / `lifeStartAge` | v0.8。精神年齢（過去の人生で生きた月数）とタイムリープ総計。人生をまたいで残す（`mentalAgeCarry`）。推定値を含むかどうか |
+| `consultCount` | v0.8。この人生でコンサルティングを買った回数（値段が1.25倍ずつ上がる） |
+| `challengeLevels` / `activeChallengeLv` | v0.8。縛りごとの制覇Lv（人生をまたぐ）／挑戦中の縛りのLv（`chPenalty` の指数） |
+| `parallelWorldMemory` | v0.8。並行世界の記憶（src/data/parallelWorld.js）。タイムリープ・上位転生のたびに更新 |
+| `cosmicStage` / `cosmicInvested` / `cosmicContactWon` | v0.8。宇宙との交信技術の段階（0〜5）・建設中の段階への投資額・ゼノ・イレブンに勝ったか。人生をまたいで残す |
+| `cosmicLifeInvested` / `xenoLastTryMonth` | v0.8。この人生で交信技術に入れた額（段階費用の半分まで）／ゼノ・イレブン戦の月1回制限 |
 | `promotedThisLife` / `nationalCaps` | v0.7。この人生で勝点昇格したか（周回2以降の初回だけ文面を変える）／W杯の招集回数 |
 
 ### 「同じ式を二重に持っている」箇所（触るときは両方）
@@ -357,7 +364,19 @@ WASM 回避を試した名残。Vite 7 では不要:
 | 実挙動 | UI予測 |
 |---|---|
 | `executeDrillInternal` の `rawMult` → `softcap` | `getDrillEffectiveStats` の `rawGlobalMult` → `softcap` |
+| `executeDrillInternal` の `mult`（softcap の外の `chPenalty` と `ascensionStageMult`。v0.8） | `getDrillEffectiveStats` の `globalMult`（同じ） |
 | `applyStatGrowth` の `overCapDiminishing` | `getDrillEffectiveStats` の `overCapDiminishing` |
 | `doRomanceEvent` | `advanceOneMonth` 内の自動消化（秘書Lv2）|
 
 片方だけ直すと「表示と実挙動がズレる」。実際にバランス調整で踏んでいる。
+
+## v0.8 で増えた仕組み（2026-12-04）
+
+- **縛りの判定は定義側を見る**: `CHALLENGES_DEF[].bans` と `chBans(s, kind)`。kind は gear / bt / club / social / protege / charm / invest。id の並びを直書きしない
+- **縛りの数値**: `chPenalty(s, key)`（growth / cap / power。Lv の指数込み）、報酬は `chRewardMult(s, key)` と `chCapReward(completedChallenges)`。CH10/11 の能力別1/100は `applyStatGrowth` の先頭、CH14/15 は試合の `oppPower` と `myGoals`、CH9 は引退判定
+- **`computeIndividualStatCaps` の引数は 20個**（最後に `activeChallengeLv`）。呼び出しは8か所
+- **上位転生の段階倍率** `ascensionStageMult(ascensionCount)` は上限と伸びの両方で使う
+- **周回係数** `earlyGenPowerOf(gen)`（折れ線）。旧 `EARLY_GEN_POWER` 配列は消えた
+- **前世記憶のサルベージ** `salvageRateOf` / `salvageLevels` / `salvageFlags`。上位転生（`handleConfirmCreator` の ascend）の中だけで使う
+- **宇宙との交信技術** `COSMIC_STAGES` / `investCosmic(open)` / `challengeXenoEleven` / `laplaceActive(s)`。解放条件（トロフィー75%）は画面側の `cosmicOpen` で判定してハンドラに渡す
+- **人生をまたいで残すキーを足すとき**は、`createInitialState` の persistentPerks 読み取りに加えて、持ち越しの4か所（縛り開始・縛り棄権・上位転生・タイムリープ）に書く。目印は `challengeLevels: { ...(prev|workingPrev.challengeLevels || {}) },` の行
