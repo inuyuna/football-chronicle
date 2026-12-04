@@ -14,7 +14,7 @@
 
 | ファイル | 役割 | 行数 |
 |---|---|---|
-| `src/App.jsx` | データ定義・ゲームエンジン・UI の全部 | **10,118** |
+| `src/App.jsx` | データ定義・ゲームエンジン・UI の全部 | **13,184**（v0.7.2 時点。下の行範囲表は v0.35 時点のままで古い） |
 | `src/lib/format.js` | `formatYen` / `formatNum`（テスト済み） | 28 |
 | `src/lib/purchase.js` | `calcBulkPurchase` / `calcBulkSingleResource`（テスト済み） | 43 |
 | `src/main.tsx` | `StrictMode` でマウントするだけ | 11 |
@@ -233,7 +233,7 @@ setInterval (tickMs = max(125, 1000/gameSpeed))
 | 項目 | JSX側 | ハンドラ側 | 重複している定数 |
 |---|---|---|---|
 | 未来予知・競馬記憶 | 7,989付近 | 5,296 | `22000, 120, 1.82`, maxLv `20` |
-| 蒼空FCクラブ昇格 | 7,857付近 | 5,432付近 | `35000, 140, 2.25`, maxLv `7` |
+| ~~蒼空FCクラブ昇格~~ | v0.7.2 で `localClubTierCost(s)` に統一済み | — | — |
 | スクール巡業 | 8,015付近 | 5,317付近 | `400`(ファン), `15000`(円) |
 | シグネチャーブランド | 8,032付近 | 5,346付近 | `1500, 35000, 1.65`, maxLv `30` |
 | 青空FC財団3種 | **定義が JSX にしかない** | 5,458付近 | 成長率 `1.38` |
@@ -345,6 +345,8 @@ WASM 回避を試した名残。Vite 7 では不要:
 | `clubSlot` / `customClubNames` | v0.7.1。所属の枠（`cat9` / `path_j_jy` など）と、プレイヤーが付けた名前（枠ごと。人生をまたいで残る） |
 | `homeClubName` | 地元クラブの名前。v0.7.1 からタイムリープ・上位転生で引き継ぐ |
 | `equippedTitle` | v0.7.1。付けている称号の id（src/data/titles.js）。人生をまたいで残る |
+| `seenEuroIntros` | v0.7.2。移籍の文章を見た欧州の国の id。人生をまたいで残る（`euroIntroEnding` / `enterEuroCountry`） |
+| `localClubMemoryLv` | v0.7.2。それまでの人生で蒼空FCを育てた最高Lv。クラブ昇格の費用割引だけに使う（`localClubTierCost`） |
 | `promotedThisLife` / `nationalCaps` | v0.7。この人生で勝点昇格したか（周回2以降の初回だけ文面を変える）／W杯の招集回数 |
 
 ### 「同じ式を二重に持っている」箇所（触るときは両方）

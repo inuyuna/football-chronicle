@@ -144,12 +144,48 @@ const minCategoryForAge = (age) => {
 };
 
 const CONTRACT_KEEP_RATIO = 0.72;
+// 33歳からは契約の下限を85%に上げる（v0.7.2 / Gemini 第7回答「60歳現役問題」）。
+// 衰え緩和を積むと50〜60代まで現役が続き、引退が遠すぎた
+const CONTRACT_KEEP_RATIO_VETERAN = 0.85;
+const CONTRACT_VETERAN_AGE = 33;
+const contractKeepRatio = (age) => (age >= CONTRACT_VETERAN_AGE ? CONTRACT_KEEP_RATIO_VETERAN : CONTRACT_KEEP_RATIO);
 
 // 所属先の名前を枠（cat<id> / path_<id>）から決めて入れる。src/data/clubNames.js
 // clubSlot はプレイヤーが名前を変えるときに、どの枠の名前かを知るために持つ
 const setClubBySlot = (s, slot, fallback) => {
   s.clubSlot = slot;
   s.clubName = pickClubName(slot, s.totalGenerations || s.generation, s.customClubNames, fallback);
+};
+// 欧州の国へ初めて移ったときに出す文章（pendingEnding の形）。見たことがある国なら null
+const euroIntroEnding = (cId, playerName, seen) => {
+  const c = EURO_COUNTRIES[cId];
+  if (!c || (seen || []).includes(cId)) return null;
+  // 本人の要望（2026-11-26）:「そこにしかないゲノムやフレーバーテキストを入れていきたい」
+  const text = c.intro
+    ? `【${c.name}へ移籍】\n${c.intro.replace(/\$\{s\.playerName\}/g, playerName)}`
+    : `✈️【欧州移籍】${c.name}（${c.leagueName}）へ移籍。`;
+  return {
+    id: `league_${cId}`,
+    code: '✈️ 移籍',
+    name: c.name,
+    sub: `${c.leagueName} / ${c.perkDesc}`,
+    reward: '',
+    text
+  };
+};
+// 欧州（cat12以上）に入ったときの処理。s を直接書き換える。
+//   1. 方針で決めておいた国があれば、その国へ移る
+//   2. その国の文章を、人生をまたいで最初の1回だけ見せる（自動で進路が決まったときも同じ）
+// クラブ名は setClubBySlot／進路が付けた名前（プレイヤーが変えた名前を含む）のまま。
+// 以前は「<国名>・トップクラブ」で上書きしていて、付けた名前が消えていた
+const enterEuroCountry = (s) => {
+  if ((s.categoryId || 0) < 12) return;
+  const wanted = s.qolToggles?.preferredEuroCountry;
+  if (wanted && EURO_COUNTRIES[wanted] && s.euroCountry !== wanted) s.euroCountry = wanted;
+  const intro = euroIntroEnding(s.euroCountry, s.playerName, s.seenEuroIntros);
+  if (!intro) return;
+  s.seenEuroIntros = [...(s.seenEuroIntros || []), s.euroCountry];
+  if (!s.pendingEnding) s.pendingEnding = intro;
 };
 // 最下層（キッズスクール）でも契約がもらえなくなる総合力。ここで現役引退。
 const CONTRACT_FLOOR_RATING = 4.5;
@@ -275,6 +311,9 @@ const PAUSE_KEY = 'football_chronicle_paused';
 const DEV_KEY = 'football_chronicle_dev';
 const DEV_QUERY_VALUE = 'inuyuna';
 const TURBO_SPEED = 100;
+// スマホ幅。トーストを1枚に絞る・閃きのトーストを出さない判定に使う（v0.7.2）
+const MOBILE_MAX_WIDTH = 768;
+const isMobileViewport = () => typeof window !== 'undefined' && window.innerWidth < MOBILE_MAX_WIDTH;
 // 100倍速は 1ティックで 10ヶ月進める。
 // 10ms 間隔で回すと React の再レンダーが追いつかないため、
 // 間隔は 100ms のままにして、中で複数月まとめて進める。
@@ -1288,6 +1327,22 @@ const LOCAL_CLUB_REQ_CAT = { 2: 12, 3: 13, 4: 13, 5: 14, 6: 15, 7: 16 };
 // クラブLvを上げるのに必要な所属カテゴリの名前。
 // cat14（旧W杯日本代表）は所属カテゴリとして使わないので、Lv5 は実際には銀河系（cat15）到達で開く。
 // v0.7.0 まではボタンに「W杯日本代表・世界頂点到達で昇格可」と出ていて、到達できない条件に見えていた。
+// クラブ昇格の費用（資金・確信）。Lv が上がるごとに growth 倍。
+// 前の人生で蒼空FCを何Lvまで育てたか（localClubMemoryLv）で安くなる（v0.7.2 / Gemini 第7回答）。
+// クラブそのものは毎周ゼロから。持ち越すのは「運営の記憶」だけ。
+//   記憶Lv1 → 割引なし ／ 記憶Lv7 → 52%（Lv1ごとに8%引き）
+const LOCAL_CLUB_TIER_COST = { g: 35000, pt: 140, growth: 2.25 };
+const LOCAL_CLUB_MEMORY_DISCOUNT_PER_LV = 0.08;
+const localClubMemoryMult = (s) =>
+  1 - LOCAL_CLUB_MEMORY_DISCOUNT_PER_LV * (Math.min(7, Math.max(1, s?.localClubMemoryLv || 1)) - 1);
+const localClubTierCost = (s) => {
+  const m = localClubMemoryMult(s);
+  return {
+    g: Math.floor(LOCAL_CLUB_TIER_COST.g * m),
+    pt: Math.floor(LOCAL_CLUB_TIER_COST.pt * m),
+    growth: LOCAL_CLUB_TIER_COST.growth
+  };
+};
 const localClubReqCatName = (lv) => {
   let id = LOCAL_CLUB_REQ_CAT[lv];
   if (id === NATIONAL_TEAM_CATEGORY) id += 1;
@@ -3736,6 +3791,8 @@ export default function App() {
         cryptoLv: 0,
         manualBuyMax: {},
         customClubNames: {},
+        // 欧州の国ごとの「移籍した日の文章」を見た国。人生をまたいで残す（v0.7.2）
+        seenEuroIntros: [],
         equippedTitle: null,
         homeClubName: '蒼空FC'
       },
@@ -3785,6 +3842,11 @@ export default function App() {
       // 時間が5歳の春まで巻き戻るので、建てた施設も育てた同僚も存在しない。
       // docs/GAME_DESIGN.md §14-2。以前は persistentPerks から引き継いでいた。
       const localClubLv = 1;
+      // 前の人生までに育てた最高Lv。昇格費用の割引にだけ使う（v0.7.2）
+      const localClubMemoryLv = Math.min(
+        7,
+        Math.max(persistentPerks.localClubMemoryLv || 1, persistentPerks.localClubLv || 1)
+      );
       const clubMates = { mate_gk: 1, mate_cb: 1, mate_cmf: 1, mate_wg: 1, mate_fw: 1 };
       const clubFacilities = {
         fac_turf: 0,
@@ -3981,6 +4043,7 @@ export default function App() {
         rivalPerksUnlocked: [...(persistentPerks.rivalPerksUnlocked || [])],
         rivalPerkCaps,
         localClubLv,
+        localClubMemoryLv,
         clubMates,
         clubFacilities,
         rivalCoopUnlocked,
@@ -4010,6 +4073,7 @@ export default function App() {
         ),
         clubSlot: isTwilightChallenge ? 'cat7' : 'cat0',
         customClubNames: { ...(persistentPerks.customClubNames || {}) },
+        seenEuroIntros: [...(persistentPerks.seenEuroIntros || [])],
         equippedTitle: persistentPerks.equippedTitle || null,
         euroCountry: 'england',
 
@@ -4216,6 +4280,7 @@ export default function App() {
           rivalPerksUnlocked: parsed.rivalPerksUnlocked || [],
           rivalPerkCaps: parsed.rivalPerkCaps || { tec: 0, phy: 0, iq: 0, sht: 0 },
           localClubLv: parsed.localClubLv || 1,
+          localClubMemoryLv: parsed.localClubMemoryLv || 1,
           clubMates: parsed.clubMates || { mate_gk: 1, mate_cb: 1, mate_cmf: 1, mate_wg: 1, mate_fw: 1 },
           clubFacilities: parsed.clubFacilities || { fac_turf: 0, fac_cafeteria: 0, fac_scout: 0, fac_stadium: 0 },
           rivalCoopUnlocked: Boolean(parsed.rivalCoopUnlocked),
@@ -4259,6 +4324,7 @@ export default function App() {
         // v0.7.1 より前のセーブには枠が無い。いまのカテゴリの枠として扱う（名前の書き換え用）
         clubSlot: parsed.clubSlot || `cat${parsed.categoryId || 0}`,
         customClubNames: parsed.customClubNames || {},
+        seenEuroIntros: Array.isArray(parsed.seenEuroIntros) ? parsed.seenEuroIntros : [],
         equippedTitle: parsed.equippedTitle || null,
         qolToggles: {
           autoGearBuy: parsed.qolToggles?.autoGearBuy !== undefined ? Boolean(parsed.qolToggles.autoGearBuy) : true,
@@ -4315,6 +4381,9 @@ export default function App() {
 
   // UI状態
   const [gameSpeed, setGameSpeed] = useState(readSavedSpeed);
+  // useCallback の中（練習処理）から今の速度を読むため
+  const gameSpeedRef = useRef(gameSpeed);
+  gameSpeedRef.current = gameSpeed;
   const [isPaused, setIsPaused] = useState(readSavedPaused);
   const [devUnlocked] = useState(readDevUnlocked);
   const [bottomTab, setBottomTab] = useState('matches');
@@ -4333,13 +4402,15 @@ export default function App() {
   );
   const [toasts, setToasts] = useState([]);
   const [careerChoiceModal, setCareerChoiceModal] = useState(null);
+  // 進路モーダルを「いったん閉じて状況を見る」状態（v0.7.2）。
+  // 閉じても careerChoiceModal は残す → 時間は止まったまま。下の「進路を決める」ボタンで開き直す。
+  const [careerModalHidden, setCareerModalHidden] = useState(false);
   const [truckEventModal, setTruckEventModal] = useState(null);
   const [showSeasonTable, setShowSeasonTable] = useState(false);
   const [confirmEndLife, setConfirmEndLife] = useState(false);
   // 名前の書き換え中の欄（'club' = いまの所属 / 'home' = 地元クラブ）と下書き
   const [renameTarget, setRenameTarget] = useState(null);
   const [renameDraft, setRenameDraft] = useState('');
-  const [confirmReincarnate, setConfirmReincarnate] = useState(false);
   const [confirmAscend, setConfirmAscend] = useState(false);
   const [creatorModal, setCreatorModal] = useState(() => ({
     open: initialBootInfo.isNewUser,
@@ -4384,6 +4455,7 @@ export default function App() {
     if (!pending) return;
     modalOpenedAtRef.current = Date.now();
     if (pending.type === 'career') {
+      setCareerModalHidden(false);
       setCareerChoiceModal(pending.modal);
     } else if (pending.type === 'truck') {
       setTruckEventModal(pending.modal);
@@ -4469,9 +4541,11 @@ export default function App() {
     }));
   };
 
+  // スマホでは画面が狭く、トーストが重なると下の練習ボタンが押せなくなる → 1枚だけ（v0.7.2）
   const pushToast = useCallback((title, desc, tone = 'sky') => {
     const id = Date.now() + Math.random();
-    setToasts((prev) => [{ id, title, desc, tone }, ...prev].slice(0, 3));
+    const maxToasts = isMobileViewport() ? 1 : 3;
+    setToasts((prev) => [{ id, title, desc, tone }, ...prev].slice(0, maxToasts));
     setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
     }, 3600);
@@ -5021,7 +5095,8 @@ export default function App() {
           .map(([k, d]) => `${STAT_LABEL[k]} +${formatNum(d, 1)}`)
           .join('・');
         addLogMsg(s, `⚡【神懸かりの閃き】${drill.cat}練習で成長7倍${grown ? `（${grown}）` : ''}`, 'levelup');
-        if (!suppressToast) {
+        // 閃きは頻繁に起きる。スマホとターボ速度ではログだけにする（v0.7.2）
+        if (!suppressToast && !isMobileViewport() && gameSpeedRef.current < TURBO_SPEED) {
           const flavor = drill.getAgeFlavor(s.age, newMLv);
           pushToast(`⚡ 神懸かりの閃き！（成長7倍）`, `「${flavor.title}」で極意を掴み爆発成長！`, 'amber');
         }
@@ -5632,11 +5707,7 @@ export default function App() {
       // 本人の指摘（2026-11-26）:
       //   「海外一部クラブをクリックしないと二部のまま移籍しないのはおかしい」
       if (i >= 12) {
-        const wanted = s.qolToggles?.preferredEuroCountry;
-        if (wanted && EURO_COUNTRIES[wanted] && s.euroCountry !== wanted) {
-          s.euroCountry = wanted;
-          s.clubName = `${EURO_COUNTRIES[wanted].name}・トップクラブ`;
-        }
+        enterEuroCountry(s);
       }
       if (i >= 12 && !s.achievements.includes('overseas')) {
         s.achievements = [...s.achievements, 'overseas'];
@@ -5891,7 +5962,7 @@ export default function App() {
       const rating = getTotalRating(s);
       const ascCount = s.ascensionCount || 0;
       // 大人のリーグでは、要求総合力を大きく下回ったら勝点に関係なく契約が切れる（従来の降格条件）
-      const contractCut = catId >= 7 && rating < CATEGORIES[catId].reqRating * CONTRACT_KEEP_RATIO;
+      const contractCut = catId >= 7 && rating < CATEGORIES[catId].reqRating * contractKeepRatio(s.age);
 
       if (verdict === 'promote' && !contractCut) {
         const target = categoryAbove(catId);
@@ -6360,8 +6431,9 @@ export default function App() {
             const clubLv = newState.localClubLv || 1;
             const nextClubLv = clubLv + 1;
             if (nextClubLv <= 7 && newState.categoryId >= (LOCAL_CLUB_REQ_CAT[nextClubLv] ?? 99)) {
-              const g = Math.floor(35000 * Math.pow(2.25, clubLv));
-              const pt = Math.floor(140 * Math.pow(2.25, clubLv));
+              const tier = localClubTierCost(newState);
+              const g = Math.floor(tier.g * Math.pow(tier.growth, clubLv));
+              const pt = Math.floor(tier.pt * Math.pow(tier.growth, clubLv));
               if (newState.money >= g * 1.5 && newState.tactics >= pt * 1.3) {
                 newState.money -= g;
                 newState.tactics = Number((newState.tactics - pt).toFixed(1));
@@ -6822,6 +6894,7 @@ export default function App() {
             newState.clubName = bestOpt.clubTitle || bestOpt.shortTitle;
             newState.clubSlot = `path_${bestOpt.id}`;
             newState.categoryId = Math.max(newState.categoryId, bestOpt.setCategoryId ?? newState.categoryId);
+            enterEuroCountry(newState);
             newState.money += bestOpt.bonusMoney || 0;
             if (bestOpt.achievementId && !newState.achievements.includes(bestOpt.achievementId)) {
               newState.achievements = [...newState.achievements, bestOpt.achievementId];
@@ -7332,7 +7405,7 @@ export default function App() {
       const noContract =
         newState.age >= 24 &&
         ((newState.categoryId <= ageFloorCat &&
-          postDecayRating < Math.max(CONTRACT_FLOOR_RATING, floorReq * CONTRACT_KEEP_RATIO)) ||
+          postDecayRating < Math.max(CONTRACT_FLOOR_RATING, floorReq * contractKeepRatio(newState.age))) ||
           (newState.age >= 33 && declineRatio < 0.4) ||
           // 社会人リーグで2シーズン続けて勝点が降格ライン未満（closeSeason）
           Boolean(newState.contractExpired));
@@ -7818,7 +7891,8 @@ export default function App() {
         if ((prev.categoryId || 0) >= LOCAL_CLUB_REQ_CAT[lv]) maxLv = lv;
       }
       if (curLv >= maxLv) return prev;
-      const calc = calcBulkPurchase(curLv, maxLv, buyAmount, prev.money, prev.tactics, 35000, 140, 2.25);
+      const tier = localClubTierCost(prev);
+      const calc = calcBulkPurchase(curLv, maxLv, buyAmount, prev.money, prev.tactics, tier.g, tier.pt, tier.growth);
       if (calc.count === 0) return prev;
 
       const next = {
@@ -8299,25 +8373,16 @@ export default function App() {
     setGameState((prev) => {
       if (prev.categoryId < 12 || prev.euroCountry === cId) return prev;
       const c = EURO_COUNTRIES[cId];
-      // その国の空気を一度だけ見せる。
-      // 本人の要望（2026-11-26）:
-      //   「そこにしかないゲノムやフレーバーテキストを入れていきたい」
-      const introText = c.intro
-        ? `【${c.name}へ移籍】\n${c.intro.replace(/\$\{s\.playerName\}/g, prev.playerName)}`
-        : `✈️【欧州移籍】${c.name}（${c.leagueName}）へ移籍。`;
+      // その国の空気を見せるのは、人生をまたいで最初の1回だけ（v0.7.2）。
+      // オーナーの指摘「国際移籍するたびにモーダル出るのはウザい。基本1回にしつつ」
+      // クラブ名は今の名前のまま（「<国名>・トップクラブ」で上書きすると付けた名前が消える）
+      const intro = euroIntroEnding(cId, prev.playerName, prev.seenEuroIntros);
       const next = {
         ...prev,
         euroCountry: cId,
-        clubName: `${c.name}・トップクラブ`,
         storyFlavor: `✈️【移籍】${c.name}（${c.leagueName}）へ。宿敵は ${c.rivalName}。`,
-        pendingEnding: prev.pendingEnding || {
-          id: `league_${cId}`,
-          code: '✈️ 移籍',
-          name: c.name,
-          sub: `${c.leagueName} / ${c.perkDesc}`,
-          reward: '',
-          text: introText
-        }
+        seenEuroIntros: intro ? [...(prev.seenEuroIntros || []), cId] : prev.seenEuroIntros || [],
+        pendingEnding: prev.pendingEnding || intro || null
       };
       addLogMsg(next, `✈️【欧州移籍】${EURO_COUNTRIES[cId].name}のクラブへ移籍！`, 'story');
       return next;
@@ -8337,6 +8402,7 @@ export default function App() {
         upgrades: { ...(prev.upgrades || {}) },
         mastery: { ...(prev.mastery || {}) },
         localClubLv: prev.localClubLv || 1,
+        localClubMemoryLv: Math.max(prev.localClubMemoryLv || 1, prev.localClubLv || 1),
         clubMates: { ...(prev.clubMates || {}) },
         clubFacilities: { ...(prev.clubFacilities || {}) },
         unlockedCharms: [...(prev.unlockedCharms || [])],
@@ -8349,6 +8415,7 @@ export default function App() {
         cryptoLv: prev.cryptoLv || 0,
         manualBuyMax: { ...(prev.manualBuyMax || {}) },
         customClubNames: { ...(prev.customClubNames || {}) },
+        seenEuroIntros: [...(prev.seenEuroIntros || [])],
         equippedTitle: prev.equippedTitle || null,
         homeClubName: prev.homeClubName
       };
@@ -8408,6 +8475,7 @@ export default function App() {
           rivalPerksUnlocked: [...(prev.rivalPerksUnlocked || [])],
           rivalPerkCaps: { ...(prev.rivalPerkCaps || {}) },
           localClubLv: prev.localClubLv || 1,
+          localClubMemoryLv: Math.max(prev.localClubMemoryLv || 1, prev.localClubLv || 1),
           clubMates: { ...(prev.clubMates || {}) },
           clubFacilities: { ...(prev.clubFacilities || {}) },
           rivalCoopUnlocked: Boolean(prev.rivalCoopUnlocked),
@@ -8425,6 +8493,7 @@ export default function App() {
           cryptoLv: prev.cryptoLv || 0,
           manualBuyMax: { ...(prev.manualBuyMax || {}) },
         customClubNames: { ...(prev.customClubNames || {}) },
+        seenEuroIntros: [...(prev.seenEuroIntros || [])],
         equippedTitle: prev.equippedTitle || null,
         homeClubName: prev.homeClubName
         },
@@ -8506,6 +8575,7 @@ export default function App() {
           rivalPerksUnlocked: [...(prev.rivalPerksUnlocked || [])],
           rivalPerkCaps: { ...(prev.rivalPerkCaps || {}) },
           localClubLv: snap ? snap.localClubLv : prev.localClubLv || 1,
+          localClubMemoryLv: Math.max(prev.localClubMemoryLv || 1, prev.localClubLv || 1),
           clubMates: snap ? snap.clubMates : { ...(prev.clubMates || {}) },
           clubFacilities: snap ? snap.clubFacilities : { ...(prev.clubFacilities || {}) },
           rivalCoopUnlocked: Boolean(prev.rivalCoopUnlocked),
@@ -8523,6 +8593,7 @@ export default function App() {
           cryptoLv: snap ? snap.cryptoLv || 0 : prev.cryptoLv || 0,
           manualBuyMax: { ...(prev.manualBuyMax || {}) },
         customClubNames: { ...(prev.customClubNames || {}) },
+        seenEuroIntros: [...(prev.seenEuroIntros || [])],
         equippedTitle: prev.equippedTitle || null,
         homeClubName: prev.homeClubName
         },
@@ -8688,10 +8759,13 @@ export default function App() {
             : prev.achievements
       };
       addLogMsg(next, `🧭【進路決定】「${opt.title}」へ進んだ！`, 'story');
+      // 18歳で欧州へ直行する進路（cat12）でも、国の文章を初回だけ出す
+      enterEuroCountry(next);
       next.pendingModal = null;
       return next;
     });
     setCareerChoiceModal(null);
+    setCareerModalHidden(false);
   };
 
   // --- 強制タイムリープモーダル確認 ---
@@ -8704,7 +8778,6 @@ export default function App() {
 
   // --- 選手クリエイトモーダル起動 ---
   const openCreatorModal = (mode) => {
-    setConfirmReincarnate(false);
     setConfirmAscend(false);
     const gainHoly = mode === 'ascend' ? calculateAscensionGain(gameState) : 0;
     setCreatorModal({
@@ -8838,6 +8911,7 @@ export default function App() {
             rivalPerksUnlocked: [...(workingPrev.rivalPerksUnlocked || [])],
             rivalPerkCaps: {},
             localClubLv: 1,
+            localClubMemoryLv: Math.max(workingPrev.localClubMemoryLv || 1, workingPrev.localClubLv || 1),
             clubMates: {},
             clubFacilities: {},
             rivalCoopUnlocked: Boolean(workingPrev.rivalCoopUnlocked),
@@ -8855,6 +8929,7 @@ export default function App() {
             cryptoLv: workingPrev.cryptoLv || 0,
             manualBuyMax: { ...(workingPrev.manualBuyMax || {}) },
         customClubNames: { ...(workingPrev.customClubNames || {}) },
+        seenEuroIntros: [...(workingPrev.seenEuroIntros || [])],
         equippedTitle: workingPrev.equippedTitle || null,
         homeClubName: workingPrev.homeClubName
           },
@@ -8974,6 +9049,7 @@ export default function App() {
             rivalPerksUnlocked: [...(workingPrev.rivalPerksUnlocked || [])],
             rivalPerkCaps: { ...(workingPrev.rivalPerkCaps || {}) },
             localClubLv: workingPrev.localClubLv || 1,
+            localClubMemoryLv: Math.max(workingPrev.localClubMemoryLv || 1, workingPrev.localClubLv || 1),
             clubMates: { ...(workingPrev.clubMates || {}) },
             clubFacilities: { ...(workingPrev.clubFacilities || {}) },
             rivalCoopUnlocked: Boolean(workingPrev.rivalCoopUnlocked),
@@ -8991,6 +9067,7 @@ export default function App() {
             cryptoLv: workingPrev.cryptoLv || 0,
             manualBuyMax: { ...(workingPrev.manualBuyMax || {}) },
         customClubNames: { ...(workingPrev.customClubNames || {}) },
+        seenEuroIntros: [...(workingPrev.seenEuroIntros || [])],
         equippedTitle: workingPrev.equippedTitle || null,
         homeClubName: workingPrev.homeClubName
           },
@@ -10100,7 +10177,8 @@ ${activeChObj.rewardText}`}
               )}
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-1">
+            {/* スマホ（sm未満）は1列・高さ42pxの横並びにして、練習5つを1画面に収める（Gemini 第7回答 §UI） */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-5 gap-1">
               {DRILLS_DEF.filter((d) => gameState.unlocks[d.id]).map((drill) => {
                 const isAuto = gameState.autoActions.includes(drill.id);
                 const mRaw = gameState.mastery?.[drill.id] || 0;
@@ -10123,7 +10201,7 @@ ${activeChObj.rewardText}`}
                         }）`
                       )
                     }
-                    className={`border flex flex-col justify-between p-1.5 min-h-[78px] transition-colors ${
+                    className={`border flex flex-col justify-between p-1.5 min-h-[78px] max-sm:flex-row max-sm:items-center max-sm:gap-1.5 max-sm:min-h-[42px] max-sm:py-1 transition-colors ${
                       isBannedByCh
                         ? 'bg-slate-950/30 border-rose-900/50 opacity-45'
                         : isAuto
@@ -10131,30 +10209,31 @@ ${activeChObj.rewardText}`}
                           : 'bg-slate-950 border-slate-800 hover:border-slate-600'
                     }`}
                   >
-                    <div className="flex items-center justify-between gap-1">
-                      <span className={`text-[8px] font-bold px-1 border ${drill.badgeClass}`}>{drill.cat}</span>
-                      <span className="text-[8px] font-mono text-slate-400">習Lv.{mLv}</span>
+                    <div className="flex items-center justify-between gap-1 max-sm:shrink-0">
+                      <span className={`text-[8px] font-bold px-1 border shrink-0 ${drill.badgeClass}`}>{drill.cat}</span>
+                      {/* 周回が進むと「習Lv.17914」のように桁が膨らむ → 等幅数字＋はみ出しは省略（Gemini 第7回答 §UI） */}
+                      <span className="text-[8px] font-mono tabular-nums truncate min-w-0 text-slate-400 max-sm:hidden">習Lv.{formatNum(mLv)}</span>
                     </div>
 
                     <button
                       onClick={() => handleDrillClick(drill.id)}
                       disabled={!canAfford || gameState.isRetired}
-                      className="text-left my-0.5 disabled:opacity-45 cursor-pointer flex-1 flex flex-col justify-center"
+                      className="text-left my-0.5 disabled:opacity-45 cursor-pointer flex-1 flex flex-col justify-center min-w-0 max-sm:my-0"
                     >
-                      <div className="text-[9.5px] font-bold text-slate-100 leading-tight line-clamp-2">
+                      <div className="text-[9.5px] font-bold text-slate-100 leading-tight line-clamp-2 max-sm:line-clamp-1">
                         {isBannedByCh ? '🔒 チャレンジ封印中' : flavor.title}
                       </div>
-                      <div className="text-[8px] font-mono text-emerald-300 mt-0.5">
+                      <div className="text-[8px] font-mono tabular-nums truncate text-emerald-300 mt-0.5">
                         +{estDelta >= 1 ? formatNum(estDelta, 1) : estDelta.toFixed(3)} ({flavor.short})
                       </div>
                     </button>
 
-                    <div className="space-y-0.5 pt-0.5 border-t border-slate-800/80">
-                      <div className="w-full h-0.5 bg-slate-900 overflow-hidden">
+                    <div className="space-y-0.5 pt-0.5 border-t border-slate-800/80 max-sm:shrink-0 max-sm:border-t-0 max-sm:pt-0">
+                      <div className="w-full h-0.5 bg-slate-900 overflow-hidden max-sm:hidden">
                         <div className="h-full bg-amber-400" style={{ width: `${mPct}%` }} />
                       </div>
                       <div className="flex items-center justify-between gap-1">
-                        <span className="text-[8px] font-mono text-slate-400">
+                        <span className="text-[8px] font-mono text-slate-400 max-sm:hidden">
                           {effStam > 0 ? `体-${effStam}` : ''}
                           {effMent > 0 ? ` 精-${effMent}` : ''}
                         </span>
@@ -11000,18 +11079,19 @@ ${activeChObj.rewardText}`}
                             }
                             const isMax = cLv >= 7;
                             const isCatLocked = !isMax && cLv >= allowedMax;
+                            const tier = localClubTierCost(gameState);
                             const calc = calcBulkPurchase(
                               cLv,
                               allowedMax,
                               buyAmount,
                               gameState.money,
                               gameState.tactics,
-                              35000,
-                              140,
-                              2.25
+                              tier.g,
+                              tier.pt,
+                              tier.growth
                             );
-                            const singleG = Math.floor(35000 * Math.pow(2.25, cLv));
-                            const singlePt = Math.floor(140 * Math.pow(2.25, cLv));
+                            const singleG = Math.floor(tier.g * Math.pow(tier.growth, cLv));
+                            const singlePt = Math.floor(tier.pt * Math.pow(tier.growth, cLv));
                             return (
                               <button
                                 onClick={upgradeLocalClubTier}
@@ -11042,6 +11122,12 @@ ${activeChObj.rewardText}`}
                               <strong className="text-emerald-200">クラブのLv</strong>：Lv1上がるごとに試合の戦力 +4%。
                               上げるには、あなた自身が上のカテゴリに居る必要がある
                               （Lv2 欧州中堅／Lv3・4 欧州CC強豪／Lv5・6 {localClubReqCatName(6)}／Lv7 {localClubReqCatName(7)}）。
+                              {(gameState.localClubMemoryLv || 1) > 1 && (
+                                <span className="text-emerald-200">
+                                  {' '}前の人生でLv.{gameState.localClubMemoryLv}まで育てた記憶があるので、昇格費用が
+                                  {Math.round((1 - localClubMemoryMult(gameState)) * 100)}%安い。
+                                </span>
+                              )}
                             </p>
                             <p>
                               <strong className="text-emerald-200">同僚5人</strong>：それぞれ担当の戦力を上げる。さらに同僚のLvの合計1につき試合の戦力 +0.8%。
@@ -11711,29 +11797,9 @@ ${activeChObj.rewardText}`}
                             獲得予定: 💎+{formatNum(legacyGain)}（頭の中の知識・趣味・戦術熟練・ゲノムは永続継承）
                           </div>
                         </div>
-                        {!confirmReincarnate ? (
-                          <button
-                            onClick={() => setConfirmReincarnate(true)}
-                            className="px-2.5 py-1 bg-purple-700 hover:bg-purple-600 text-white font-bold text-[10px] cursor-pointer shrink-0"
-                          >
-                            タイムリープする (+💎{formatNum(legacyGain)})
-                          </button>
-                        ) : (
-                          <div className="flex items-center gap-1 shrink-0">
-                            <button
-                              onClick={() => openCreatorModal('reincarnate')}
-                              className="px-2 py-1 bg-rose-600 hover:bg-rose-500 text-white font-bold text-[9.5px] cursor-pointer"
-                            >
-                              実行確定
-                            </button>
-                            <button
-                              onClick={() => setConfirmReincarnate(false)}
-                              className="px-1.5 py-1 bg-slate-800 text-slate-300 text-[9.5px] cursor-pointer"
-                            >
-                              取消
-                            </button>
-                          </div>
-                        )}
+                        {/* ここにあったタイムリープボタンは、画面下の大きいボタンと二重になっていた（Gemini 第7回答 §UI）。
+                            実行は画面下のボタンだけにする */}
+                        <div className="text-[9px] text-purple-200 shrink-0">↓ 画面下のボタンから</div>
                       </div>
                       )}
 
@@ -12550,12 +12616,36 @@ ${activeChObj.rewardText}`}
       )}
 
       {/* ================= モーダル②：進路選択（12歳・15歳・18歳） ================= */}
-      {careerChoiceModal && (
+      {/* 進路モーダルを閉じて状況を見ているあいだ。時間は止まったまま */}
+      {careerChoiceModal && careerModalHidden && (
+        <div className="fixed bottom-0 left-0 right-0 z-40 p-2 bg-gradient-to-t from-slate-950 via-slate-950/95 to-transparent">
+          <div className="max-w-md mx-auto space-y-1">
+            <div className="text-center text-[10px] text-amber-200">⏸ 進路が決まるまで時間は止まっています</div>
+            <button
+              onClick={() => setCareerModalHidden(false)}
+              className="w-full py-3 bg-amber-600 hover:bg-amber-500 border-2 border-amber-300 text-slate-950 font-extrabold text-sm cursor-pointer"
+            >
+              🧭 進路を決める
+            </button>
+          </div>
+        </div>
+      )}
+
+      {careerChoiceModal && !careerModalHidden && (
         <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-2">
           <div className="bg-slate-900 border border-amber-500/80 max-w-lg w-full p-3 space-y-2 text-xs">
-            <div className="border-b border-slate-800 pb-1.5">
-              <div className="font-bold text-sm text-amber-300">{careerChoiceModal.heading}</div>
-              <div className="text-[10px] text-slate-300">{careerChoiceModal.sub}</div>
+            <div className="border-b border-slate-800 pb-1.5 flex items-start justify-between gap-2">
+              <div>
+                <div className="font-bold text-sm text-amber-300">{careerChoiceModal.heading}</div>
+                <div className="text-[10px] text-slate-300">{careerChoiceModal.sub}</div>
+              </div>
+              <button
+                onClick={() => setCareerModalHidden(true)}
+                title="いったん閉じて能力や成績を確認する（時間は止まったまま）"
+                className="text-[10px] text-slate-300 hover:text-white border border-slate-600 px-1.5 py-0.5 shrink-0 cursor-pointer"
+              >
+                いったん閉じて状況を見る
+              </button>
             </div>
 
             <div className="space-y-1.5 max-h-[65vh] overflow-y-auto pt-1">
