@@ -1149,6 +1149,10 @@ const chCapReward = (completedChallenges = []) =>
   CHALLENGES_DEF.reduce((sum, c) => sum + (c.rewards?.cap && completedChallenges.includes(c.id) ? c.rewards.cap : 0), 0);
 
 // --- 所属カテゴリ（全19段階：100周目神域バランス・円単位報酬） ---
+// v0.8: J1 以降の reqRating / oppPower を ×2.5（J1）〜×8（銀河系XI以上）に引き上げた。
+// オーナー「J1はもっと大変、欧州列強は人生30周してもまだ厳しいイメージ」（Gemini 第7回答 §2-1）。
+// 旧値: J1 500/550・欧州中堅 850/930・欧州CC 1500/1650・W杯 2800/3100・銀河系XI 6500/7200
+//       創世神 18000/20000・銀河評議会 55000/61000・宇宙最高神 180000/200000
 const CATEGORIES = [
   { id: 0, name: 'キッズサッカースクール', clubDefault: '蒼空キッズSC', reqRating: 0, oppPower: 4.5, baseReward: 800, fanGain: 1 },
   { id: 1, name: '小学生年代・地域リーグ', clubDefault: '蒼空FCジュニア', reqRating: 6.5, oppPower: 7.5, baseReward: 1500, fanGain: 2 },
@@ -1161,14 +1165,14 @@ const CATEGORIES = [
   { id: 8, name: 'JFL（日本フットボールL）', clubDefault: '蒼空FC（JFL）', reqRating: 125, oppPower: 138, baseReward: 42000, fanGain: 300 },
   { id: 9, name: 'J3リーグ（プロ契約）', clubDefault: '蒼空FC（J3トップ）', reqRating: 195, oppPower: 215, baseReward: 85000, fanGain: 800 },
   { id: 10, name: 'J2リーグ', clubDefault: '蒼空FC（J2トップ）', reqRating: 310, oppPower: 340, baseReward: 170000, fanGain: 2200 },
-  { id: 11, name: 'J1リーグ', clubDefault: '蒼空FC（J1トップ）', reqRating: 500, oppPower: 550, baseReward: 360000, fanGain: 6500 },
-  { id: 12, name: '欧州4大リーグ中堅クラブ', clubDefault: '欧州1部クラブ', reqRating: 850, oppPower: 930, baseReward: 820000, fanGain: 20000 },
-  { id: 13, name: '欧州チャンピオンカップ強豪', clubDefault: '欧州CC常連メガクラブ', reqRating: 1500, oppPower: 1650, baseReward: 1900000, fanGain: 65000 },
-  { id: 14, name: 'W杯日本代表・世界頂点', clubDefault: '日本代表・世界選抜', reqRating: 2800, oppPower: 3100, baseReward: 4800000, fanGain: 220000 },
-  { id: 15, name: '銀河系ドリームイレブン', clubDefault: 'ギャラクシーXI', reqRating: 6500, oppPower: 7200, baseReward: 14000000, fanGain: 750000 },
-  { id: 16, name: 'フットボールの創世神', clubDefault: 'ジェネシス・パンテオン', reqRating: 18000, oppPower: 20000, baseReward: 45000000, fanGain: 2800000 },
-  { id: 17, name: '銀河評議会代表イレブン', clubDefault: 'アストラル評議会代表', reqRating: 55000, oppPower: 61000, baseReward: 160000000, fanGain: 12000000 },
-  { id: 18, name: '宇宙フットボール評議会・最高神', clubDefault: 'コスモ・スープリームFC', reqRating: 180000, oppPower: 200000, baseReward: 650000000, fanGain: 55000000 }
+  { id: 11, name: 'J1リーグ', clubDefault: '蒼空FC（J1トップ）', reqRating: 1250, oppPower: 1375, baseReward: 360000, fanGain: 6500 },
+  { id: 12, name: '欧州4大リーグ中堅クラブ', clubDefault: '欧州1部クラブ', reqRating: 2975, oppPower: 3255, baseReward: 820000, fanGain: 20000 },
+  { id: 13, name: '欧州チャンピオンカップ強豪', clubDefault: '欧州CC常連メガクラブ', reqRating: 7500, oppPower: 8250, baseReward: 1900000, fanGain: 65000 },
+  { id: 14, name: 'W杯日本代表・世界頂点', clubDefault: '日本代表・世界選抜', reqRating: 18200, oppPower: 20150, baseReward: 4800000, fanGain: 220000 },
+  { id: 15, name: '銀河系ドリームイレブン', clubDefault: 'ギャラクシーXI', reqRating: 52000, oppPower: 57600, baseReward: 14000000, fanGain: 750000 },
+  { id: 16, name: 'フットボールの創世神', clubDefault: 'ジェネシス・パンテオン', reqRating: 144000, oppPower: 160000, baseReward: 45000000, fanGain: 2800000 },
+  { id: 17, name: '銀河評議会代表イレブン', clubDefault: 'アストラル評議会代表', reqRating: 440000, oppPower: 488000, baseReward: 160000000, fanGain: 12000000 },
+  { id: 18, name: '宇宙フットボール評議会・最高神', clubDefault: 'コスモ・スープリームFC', reqRating: 1440000, oppPower: 1600000, baseReward: 650000000, fanGain: 55000000 }
 ];
 
 // （v0.7.1）学生カテゴリの name は「学校・クラブの名前」ではなく「年代とリーグの格」にした。
@@ -3447,6 +3451,28 @@ const interpAge = (age, curve) => {
 };
 // 上限の計算に使う、月を含んだ年齢。1月が誕生月なので、1月で ちょうど age 歳
 const capAgeOf = (s) => (s?.age || 5) + Math.max(0, Math.min(11, (s?.month || 1) - 1)) / 12;
+
+// 周回係数（v0.8）。上位転生前の試合の出力に掛ける。
+// 1周目 0.18 → 10周目 0.40 → 20周目 0.68 → 30周目 1.00 の折れ線（Gemini 第7回答 §2-1）。
+// 旧: 1〜8周目だけ [0.22, 0.4, 0.46, 0.52, 0.6, 0.7, 0.8, 0.92]、9周目で 1.0。
+// 相手は「こちらの係数前の出力 ×0.74」を下限に追ってくるので、係数が 0.74 を割っている間は
+// どれだけ強くても格上扱いになれない。上位転生前に大人のリーグを駆け上がる速さはここで決まる
+const EARLY_GEN_POWER_POINTS = [
+  [1, 0.18],
+  [10, 0.4],
+  [20, 0.68],
+  [30, 1.0]
+];
+const earlyGenPowerOf = (gen) => {
+  const pts = EARLY_GEN_POWER_POINTS;
+  if (gen <= pts[0][0]) return pts[0][1];
+  for (let i = 1; i < pts.length; i++) {
+    const [g1, v1] = pts[i];
+    const [g0, v0] = pts[i - 1];
+    if (gen <= g1) return v0 + ((v1 - v0) * (gen - g0)) / (g1 - g0);
+  }
+  return 1.0;
+};
 
 // 上位転生の段階倍率（第2段階 ×2.5 / 第3 ×7 / 第4 ×20 / 第5 ×60）。
 // v0.8 から能力上限だけでなく練習の伸びにも同じ倍率を掛ける。
@@ -5793,9 +5819,7 @@ export default function App() {
       // 何周かしたくらいでは、まだ戦えない。
       // 1周目 0.22 から始めて、9周目でようやく素に戻る。
       // 上位転生を経ていれば、この縛りは外れる（もう別次元の存在なので）。
-      const EARLY_GEN_POWER = [0.22, 0.4, 0.46, 0.52, 0.6, 0.7, 0.8, 0.92];
-      const earlyGenScale =
-        (s.ascensionCount || 0) >= 1 ? 1.0 : EARLY_GEN_POWER[(s.generation || 1) - 1] ?? 1.0;
+      const earlyGenScale = (s.ascensionCount || 0) >= 1 ? 1.0 : earlyGenPowerOf(s.generation || 1);
       // 周回係数を掛ける前の出力。相手の追随はこちらを基準にする。
       // 係数込みの値を基準にすると、相手も同じだけ弱くなって戦力比が変わらず、
       // 序盤の「勝てない」が消える（実測で5周目の勝率が59%になっていた）。
@@ -12867,7 +12891,7 @@ ${activeChObj.rewardText}`}
                                 <Row label="15歳未満の頭の差" value={`×${fx(b.youthBrainEdge)}`} />
                                 <Row label="格上相手のボーナス" value={`×${fx(b.underdogBoost)}`} />
                                 <Row label="自分の出力（周回係数の前）" value={formatNum(b.rawMyPower, 1)} />
-                                <Row label="周回係数（1〜8周目）" value={`×${fx(b.earlyGenScale)}`} />
+                                <Row label="周回係数（1〜29周目）" value={`×${fx(b.earlyGenScale)}`} />
                                 <Row label="＝ 自分の戦力" value={formatNum(b.myTeamPower, 1)} strong />
                                 <Row label="相手：カテゴリの基準値" value={formatNum(b.catOpp, 1)} />
                                 <Row label={`相手：こちらの出力×${b.oppChase}`} value={formatNum(b.chaseOpp, 1)} />
