@@ -3049,6 +3049,16 @@ const ASCENSION_UPGRADES_DEF = [
     desc: '神域の集中力により、時間を3倍の速さで進められるようになる。'
   },
   {
+    // v0.8（Gemini 第7回答 §2-2）。上位転生で手放す1次転生の資産を、何割持っていけるか
+    id: 'past_life_salvage',
+    name: '前世記憶のサルベージ',
+    baseCost: 20,
+    growth: 2.6,
+    maxLv: 5,
+    short: '上位転生で持ち越す割合 0% → 10% → 25% → 50% → 75% → 100%（結晶強化・ブレイクスルー・習慣熟練・相場の記憶）',
+    desc: '高次元へ跳ぶたびに削ぎ落としてきた前世の手触りを、少しずつ拾い上げて持っていけるようになる。'
+  },
+  {
     id: 'divine_cap_multiplier',
     name: '神域・才能器倍率',
     baseCost: 3,
@@ -3363,6 +3373,29 @@ const capAgeOf = (s) => (s?.age || 5) + Math.max(0, Math.min(11, (s?.month || 1)
 // 能力バーが左端に張り付いて「上限まで育てる」遊びが消えていた（Gemini 第7回答 §3-1）。
 const ascensionStageMult = (ascensionCount = 0) =>
   ascensionCount >= 4 ? 60 : ascensionCount >= 3 ? 20 : ascensionCount >= 2 ? 7.0 : ascensionCount >= 1 ? 2.5 : 1.0;
+
+// 前世記憶のサルベージ（v0.8）。Lv ごとの持ち越し割合
+const SALVAGE_RATES = [0, 0.1, 0.25, 0.5, 0.75, 1.0];
+const salvageRateOf = (ascUpgrades = {}) =>
+  SALVAGE_RATES[Math.max(0, Math.min(SALVAGE_RATES.length - 1, ascUpgrades?.past_life_salvage || 0))];
+// Lv を持つもの（結晶強化・習慣熟練）を割合で残す。端数は切り捨て
+const salvageLevels = (obj = {}, rate = 0) => {
+  const out = {};
+  if (rate <= 0) return out;
+  for (const [k, v] of Object.entries(obj || {})) {
+    const kept = Math.floor((Number(v) || 0) * rate);
+    if (kept > 0) out[k] = kept;
+  }
+  return out;
+};
+// 有無だけのもの（ブレイクスルー）は、覚えた順に割合ぶんだけ残す
+const salvageFlags = (obj = {}, rate = 0) => {
+  const keys = Object.keys(obj || {}).filter((k) => obj[k]);
+  const keepN = Math.floor(keys.length * rate);
+  const out = {};
+  for (const k of keys.slice(0, keepN)) out[k] = obj[k];
+  return out;
+};
 
 const computeIndividualStatCaps = (
   generation,
@@ -9220,10 +9253,16 @@ export default function App() {
         const wipedGenomes = {};
         const wipedFused = [];
 
+        // v0.8: 結晶強化・ブレイクスルーは、聖杯の「前世記憶のサルベージ」の割合だけ持ち越す（既定0%）。
+        // 第2段階以降は、習慣熟練と相場の記憶（競馬・株・暗号資産）も同じ割合まで削る。
+        // オーナー「2次転生するともっと弱くなる要素を入れたい。1次転生の要素が引き継がれ過ぎている」
+        const salvageRate = salvageRateOf(workingPrev.ascensionUpgrades);
+        const keepForesight = (lv) => (isSecondPlusAsc ? Math.floor((lv || 0) * salvageRate) : lv || 0);
+
         const nextSt = createInitialState(
           nextGenNum,
           0,
-          {},
+          salvageLevels(workingPrev.legacyUpgrades, salvageRate),
           [hofEntry, ...(workingPrev.hallOfFame || [])].slice(0, 20),
           workingPrev.achievements,
           profile,
@@ -9291,9 +9330,9 @@ export default function App() {
             tacticalMastery: { ...(workingPrev.tacticalMastery || {}) },
             euroMastery: { ...(workingPrev.euroMastery || {}) },
             retainedHobbies: { ...(workingPrev.hobbies || {}) },
-            prophecyLv: workingPrev.prophecyLv || 0,
-            stockLv: workingPrev.stockLv || 0,
-            cryptoLv: workingPrev.cryptoLv || 0,
+            prophecyLv: keepForesight(workingPrev.prophecyLv),
+            stockLv: keepForesight(workingPrev.stockLv),
+            cryptoLv: keepForesight(workingPrev.cryptoLv),
             manualBuyMax: { ...(workingPrev.manualBuyMax || {}) },
         customClubNames: { ...(workingPrev.customClubNames || {}) },
         challengeLevels: { ...(workingPrev.challengeLevels || {}) },
@@ -9302,8 +9341,8 @@ export default function App() {
         equippedTitle: workingPrev.equippedTitle || null,
         homeClubName: workingPrev.homeClubName
           },
-          {},
-          isSecondPlusAsc ? {} : { ...(workingPrev.mastery || {}) },
+          salvageFlags(workingPrev.breakthroughs, salvageRate),
+          isSecondPlusAsc ? salvageLevels(workingPrev.mastery, salvageRate) : { ...(workingPrev.mastery || {}) },
           [...(workingPrev.unlockedEndings || [])],
           [...(workingPrev.completedChallenges || [])],
           null,
@@ -12294,6 +12333,14 @@ ${activeChObj.rewardText}`}
                               {CATEGORIES[ascReqCatId].name}到達 ＆ 縛り{ascReqChallenges}個制覇(現在
                               {clearedChallenges})（転生予定: 🏆+
                               {formatNum(ascensionGainPreview)}）
+                            </div>
+                            {/* v0.8: 何を持っていけるかを先に見せる（前世記憶のサルベージ） */}
+                            <div className="text-[8px] text-slate-400">
+                              持ち越し: 結晶強化・ブレイクスルー {Math.round(salvageRateOf(gameState.ascensionUpgrades) * 100)}%
+                              {ascCount >= 1
+                                ? `／習慣熟練・相場の記憶も ${Math.round(salvageRateOf(gameState.ascensionUpgrades) * 100)}%`
+                                : '／習慣熟練・相場の記憶はそのまま'}
+                              （聖杯「前世記憶のサルベージ」で増やせる）
                             </div>
                           </div>
 
