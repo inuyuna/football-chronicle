@@ -1571,6 +1571,56 @@ const consultBaseOf = (s) => Math.max(CONSULT_MIN_PRICE, Math.floor((s?.contract
 const consultPriceOf = (s) => Math.floor(consultBaseOf(s) * Math.pow(CONSULT_PRICE_GROWTH, s?.consultCount || 0));
 const consultGainOf = (s) => Math.floor(consultBaseOf(s) / CONSULT_YEN_PER_CONVICTION);
 
+// --- 宇宙との交信技術（v0.8 / Gemini 第7回答 §3-3）---
+// 第2段階以降でトロフィーを75%以上集めると解放される、三次転生への道。
+// 5歳0ヶ月〜10歳11ヶ月のあいだだけ私財を投じられる。1回の人生で入れられるのは、
+// いま建てている段階の費用の半分まで。だから1段階に最低2回の人生がかかる。
+// ⚠️ 費用は仮置き（2026-12-04）。上位転生後の子ども時代の資金の実測で調整する
+const COSMIC_STAGES = [
+  {
+    id: 'receiver',
+    name: '基礎受信機',
+    cost: 1e8,
+    text: '裏山に中古のパラボラを据えた。夜中、ノイズの底に、規則正しく並んだ短い信号が混じっている。三拍子。どこかで、誰かがボールを蹴っている間隔に聞こえた。'
+  },
+  {
+    id: 'amplifier',
+    name: '量子増幅器',
+    cost: 4e8,
+    text: '信号を増幅すると、拍の並びが試合の流れと同じ形をしていることが分かった。押し込み、跳ね返され、また押し込む。向こうでも、90分は90分らしい。'
+  },
+  {
+    id: 'satellite',
+    name: '軌道衛星網',
+    cost: 1.6e9,
+    text: '打ち上げた衛星が、信号の出どころを空の一点に絞り込んだ。地球からは見えない星の裏側。そこから、こちらの試合を見ている者がいる。'
+  },
+  {
+    id: 'beacon',
+    name: '亜空間ビーコン',
+    cost: 6.4e9,
+    text: 'はじめてこちらから送り返した。何度も繰り返してきた5歳から10歳までの数年で、いちばん長い数分だった。返事は、ボールが一つ転がる音に似ていた。'
+  },
+  {
+    id: 'gate',
+    name: '銀河ゲート',
+    cost: 2.56e10,
+    text: 'ゲートが開いた。向こう側に、11人が並んでいる。こちらの人数に合わせてくれたのだと、あとで知った。'
+  }
+];
+const COSMIC_LIFE_CAP_RATIO = 0.5;
+const COSMIC_TROPHY_RATIO = 0.75;
+const COSMIC_MAX_AGE = 10;
+const cosmicStageOf = (s) => Math.max(0, Math.min(COSMIC_STAGES.length, s?.cosmicStage || 0));
+const cosmicLifeCapOf = (s) => {
+  const st = COSMIC_STAGES[cosmicStageOf(s)];
+  return st ? Math.floor(st.cost * COSMIC_LIFE_CAP_RATIO) : 0;
+};
+// ゼノ・イレブン。銀河系ドリームイレブン（cat15）の要求総合力を基準にする
+const XENO_ELEVEN_CAT = 15;
+// ラプラスの戦術眼（第3段階以降・交信を果たした人だけ）。全試合戦力 ×1.25、期待得点の上限 5.2 → 6.5
+const laplaceActive = (s) => (s?.ascensionCount || 0) >= 2 && Boolean(s?.cosmicContactWon);
+
 /** 同僚・施設・クラブ昇格の費用の倍率。資金は年俸連動×記憶割引、確信は記憶割引だけ */
 const localClubCostMult = (s) => {
   const mem = localClubMemoryMult(s);
@@ -4403,6 +4453,11 @@ export default function App() {
         mentalAgeEstimated: Boolean(persistentPerks.mentalAgeEstimated),
         lifeStartAge: startAge,
         consultCount: 0,
+        // 宇宙との交信技術（v0.8）。投資額は人生ごと、段階と交信の成否は人生をまたぐ
+        cosmicLifeInvested: 0,
+        cosmicStage: persistentPerks.cosmicStage || 0,
+        cosmicInvested: persistentPerks.cosmicInvested || 0,
+        cosmicContactWon: Boolean(persistentPerks.cosmicContactWon),
         equippedTitle: persistentPerks.equippedTitle || null,
         euroCountry: 'england',
 
@@ -5634,6 +5689,7 @@ export default function App() {
         (s.completedChallenges?.includes('ch_pure_body') ? 1.3 : 1.0) *
         (s.completedChallenges?.includes('ch_ascetic_god') ? 1.5 : 1.0) *
         chRewardMult(s, 'power') *
+        (laplaceActive(s) ? 1.25 : 1.0) *
         (traits.includes('trait_cmf') ? 1.08 : 1.0) *
         (syns.some((x) => x.id === 'syn_total_orchestra') ? 1.15 : 1.0) *
         (syns.some((x) => x.id === 'syn_rival_eternal') ? 1.16 : 1.0) *
@@ -5779,7 +5835,7 @@ export default function App() {
           : 1.1 + 2.2 * Math.tanh((ratio - 1.0) * 0.7) + 0.4 * Math.log1p(ratio - 1.0);
       if (traits.includes('trait_cf')) myXg *= 1.12;
       if (syns.some((x) => x.id === 'syn_giant_aerial')) myXg *= 1.1;
-      myXg = Math.min(5.2, Math.max(0.15, myXg));
+      myXg = Math.min(laplaceActive(s) ? 6.5 : 5.2, Math.max(0.15, myXg));
 
       let oppXg = 1.2 / Math.pow(Math.max(0.35, ratio), 1.12);
       if (traits.includes('trait_gk')) oppXg *= 0.85;
@@ -8301,6 +8357,87 @@ export default function App() {
   };
 
   // --- 青空FC・無制限財団投資（1x / 10x / MAX統一） ---
+  // 宇宙との交信技術への投資（v0.8）。open は画面側で判定した解放条件（トロフィー75%）
+  const investCosmic = (open) => {
+    setGameState((prev) => {
+      if (!open || (prev.ascensionCount || 0) < 1) return prev;
+      if (chBans(prev, 'invest')) return prev;
+      if ((prev.age || 0) > COSMIC_MAX_AGE) return prev;
+      const stageIdx = cosmicStageOf(prev);
+      const stage = COSMIC_STAGES[stageIdx];
+      if (!stage) return prev;
+      const lifeRoom = Math.max(0, cosmicLifeCapOf(prev) - (prev.cosmicLifeInvested || 0));
+      const stageRoom = Math.max(0, stage.cost - (prev.cosmicInvested || 0));
+      const amount = Math.floor(Math.min(prev.money, lifeRoom, stageRoom));
+      if (amount <= 0) return prev;
+      const next = {
+        ...prev,
+        money: prev.money - amount,
+        cosmicLifeInvested: (prev.cosmicLifeInvested || 0) + amount,
+        cosmicInvested: (prev.cosmicInvested || 0) + amount
+      };
+      if (next.cosmicInvested >= stage.cost) {
+        next.cosmicStage = stageIdx + 1;
+        next.cosmicInvested = 0;
+        const msg = `📡【宇宙との交信技術】「${stage.name}」が完成した（${stageIdx + 1}/${COSMIC_STAGES.length}）`;
+        next.storyFlavor = msg;
+        addLogMsg(next, msg, 'levelup');
+        if (!next.pendingEnding) {
+          next.pendingEnding = {
+            id: `cosmic_${stage.id}`,
+            code: `📡 交信 ${stageIdx + 1}/${COSMIC_STAGES.length}`,
+            name: stage.name,
+            sub: '',
+            reward: '',
+            text: stage.text
+          };
+        }
+      } else {
+        addLogMsg(next, `📡【宇宙との交信技術】「${stage.name}」に ${formatYen(amount)} を投じた`, 'info');
+      }
+      return next;
+    });
+  };
+
+  // ゼノ・イレブンとの試合（v0.8）。勝てば三次転生（第3段階）への道が開く。月1回まで
+  const challengeXenoEleven = () => {
+    setGameState((prev) => {
+      if (cosmicStageOf(prev) < COSMIC_STAGES.length || prev.cosmicContactWon) return prev;
+      const nowMonth = (prev.age || 0) * 12 + (prev.month || 0);
+      if (prev.xenoLastTryMonth === nowMonth) return prev;
+      const next = { ...prev, xenoLastTryMonth: nowMonth };
+      const req = CATEGORIES[XENO_ELEVEN_CAT].reqRating;
+      const ratio = getTotalRating(prev) / Math.max(1, req);
+      // 要求総合力ちょうどで5割。半分なら1割強、倍なら9割
+      const winChance = Math.max(0.03, Math.min(0.95, 0.5 * Math.pow(ratio, 2)));
+      const won = nextRandom(next) < winChance;
+      if (won) {
+        next.cosmicContactWon = true;
+        const msg = '👽【ファーストコンタクト】ゼノ・イレブンに勝った。三次転生（第3段階・星辰輪廻）への道が開いた';
+        next.storyFlavor = msg;
+        addLogMsg(next, msg, 'levelup');
+        next.pendingEnding = {
+          id: 'xeno_eleven',
+          code: '👽 ファーストコンタクト',
+          name: 'ゼノ・イレブン',
+          sub: '三次転生（星辰輪廻）が解放された',
+          reward: '第3段階以降：ラプラスの戦術眼（全試合戦力 ×1.25・期待得点の上限 5.2→6.5）',
+          text:
+            '試合が終わると、向こうの11人は一人ずつこちらの前に来て、短い音を一つずつ鳴らした。\n' +
+            '意味は分からない。分からないが、何度も人生をやり直してきた人間にだけ分かる種類の礼だった。\n' +
+            'ゲートの向こうに、まだ先がある。'
+        };
+      } else {
+        addLogMsg(
+          next,
+          `👽【ゼノ・イレブン戦】届かなかった（勝率の目安 ${Math.round(winChance * 100)}%）。来月また挑める`,
+          'info'
+        );
+      }
+      return next;
+    });
+  };
+
   // 実践戦術コンサルティング。1x/10x/MAX の buyAmount に合わせて続けて買う
   const buyConsulting = () => {
     setGameState((prev) => {
@@ -8926,6 +9063,9 @@ export default function App() {
         customClubNames: { ...(prev.customClubNames || {}) },
         challengeLevels: { ...(prev.challengeLevels || {}) },
         parallelWorldMemory: prev.parallelWorldMemory || null,
+        cosmicStage: prev.cosmicStage || 0,
+        cosmicInvested: prev.cosmicInvested || 0,
+        cosmicContactWon: Boolean(prev.cosmicContactWon),
         seenEuroIntros: [...(prev.seenEuroIntros || [])],
         ...mentalAgeCarry(prev),
         equippedTitle: prev.equippedTitle || null,
@@ -9029,6 +9169,9 @@ export default function App() {
         customClubNames: { ...(prev.customClubNames || {}) },
         challengeLevels: { ...(prev.challengeLevels || {}) },
         parallelWorldMemory: prev.parallelWorldMemory || null,
+        cosmicStage: prev.cosmicStage || 0,
+        cosmicInvested: prev.cosmicInvested || 0,
+        cosmicContactWon: Boolean(prev.cosmicContactWon),
         seenEuroIntros: [...(prev.seenEuroIntros || [])],
         ...mentalAgeCarry(prev),
         equippedTitle: prev.equippedTitle || null,
@@ -9385,6 +9528,9 @@ export default function App() {
         customClubNames: { ...(workingPrev.customClubNames || {}) },
         challengeLevels: { ...(workingPrev.challengeLevels || {}) },
         parallelWorldMemory: recordParallelWorld(workingPrev.parallelWorldMemory, pwSnapshotOf(workingPrev)),
+        cosmicStage: workingPrev.cosmicStage || 0,
+        cosmicInvested: workingPrev.cosmicInvested || 0,
+        cosmicContactWon: Boolean(workingPrev.cosmicContactWon),
         seenEuroIntros: [...(workingPrev.seenEuroIntros || [])],
         ...mentalAgeCarry(workingPrev),
         equippedTitle: workingPrev.equippedTitle || null,
@@ -9526,6 +9672,9 @@ export default function App() {
         customClubNames: { ...(workingPrev.customClubNames || {}) },
         challengeLevels: { ...(workingPrev.challengeLevels || {}) },
         parallelWorldMemory: recordParallelWorld(workingPrev.parallelWorldMemory, pwSnapshotOf(workingPrev)),
+        cosmicStage: workingPrev.cosmicStage || 0,
+        cosmicInvested: workingPrev.cosmicInvested || 0,
+        cosmicContactWon: Boolean(workingPrev.cosmicContactWon),
         seenEuroIntros: [...(workingPrev.seenEuroIntros || [])],
         ...mentalAgeCarry(workingPrev),
         equippedTitle: workingPrev.equippedTitle || null,
@@ -9879,10 +10028,16 @@ export default function App() {
   //     8までクリアと2次転生を繰り返す」
   const ascReqChallenges = Math.min(CHALLENGES_DEF.length, 4 + ascCount * 4);
   const clearedChallenges = (gameState.completedChallenges || []).length;
+  // 第2段階 → 第3段階（星辰輪廻）は、宇宙との交信でゼノ・イレブンに勝っていることも条件（v0.8）
+  const ascNeedsCosmic = ascCount === 1 && !gameState.cosmicContactWon;
   const canAscendNow =
     legLvSum >= ascReqCrystalLv &&
     reachedCatId >= ascReqCatId &&
-    clearedChallenges >= ascReqChallenges;
+    clearedChallenges >= ascReqChallenges &&
+    !ascNeedsCosmic;
+  // 宇宙との交信技術の解放（第2段階以降・トロフィー75%以上）。一度始めたら条件は問わない
+  const cosmicOpen =
+    ascCount >= 1 && (cosmicStageOf(gameState) > 0 || trophyDone >= Math.ceil(trophyTotal * COSMIC_TROPHY_RATIO));
 
   // 「一度やりきったものは、次の人生では手がかからない」の判定。
   // advanceOneMonth の中と同じ条件を見ている（表示と実挙動を合わせるため）。
@@ -11426,6 +11581,62 @@ ${activeChObj.rewardText}`}
                         })}
                       </div>
 
+                      {ascCount >= 1 && (
+                        <div className="bg-slate-950 border border-violet-900/70 p-1.5 space-y-1">
+                          <div className="text-[9px] font-bold text-violet-200">
+                            📡 宇宙との交信技術（{cosmicStageOf(gameState)}/{COSMIC_STAGES.length}）
+                          </div>
+                          {!cosmicOpen ? (
+                            <div className="text-[8.5px] text-slate-400">
+                              🔒 トロフィーを75%以上集めると解放（現在 {trophyDone}/{Math.ceil(trophyTotal * COSMIC_TROPHY_RATIO)}）
+                            </div>
+                          ) : cosmicStageOf(gameState) < COSMIC_STAGES.length ? (
+                            (() => {
+                              const st = COSMIC_STAGES[cosmicStageOf(gameState)];
+                              const lifeRoom = Math.max(0, cosmicLifeCapOf(gameState) - (gameState.cosmicLifeInvested || 0));
+                              const stageRoom = Math.max(0, st.cost - (gameState.cosmicInvested || 0));
+                              const canPay = Math.floor(Math.min(gameState.money, lifeRoom, stageRoom));
+                              const ageOk = (gameState.age || 0) <= COSMIC_MAX_AGE;
+                              return (
+                                <div className="flex items-center justify-between gap-2">
+                                  <div className="min-w-0 text-[8.5px] text-slate-400 leading-snug tabular-nums">
+                                    建設中「{st.name}」 {formatYen(gameState.cosmicInvested || 0)} / {formatYen(st.cost)}
+                                    <br />
+                                    この人生であと {formatYen(lifeRoom)} まで（投資できるのは10歳11ヶ月まで）
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => investCosmic(cosmicOpen)}
+                                    disabled={!ageOk || canPay <= 0}
+                                    className="px-2 py-1 bg-violet-700 hover:bg-violet-600 disabled:opacity-45 text-white font-mono text-[8.5px] font-bold cursor-pointer shrink-0 tabular-nums"
+                                  >
+                                    {ageOk ? `${formatYen(Math.max(0, canPay))} を投じる` : '11歳以降は投資できない'}
+                                  </button>
+                                </div>
+                              );
+                            })()
+                          ) : gameState.cosmicContactWon ? (
+                            <div className="text-[8.5px] text-violet-200">
+                              👽 交信完了。ゼノ・イレブンに勝利済み
+                              {laplaceActive(gameState) ? '（ラプラスの戦術眼 発動中）' : '（第3段階でラプラスの戦術眼が発動）'}
+                            </div>
+                          ) : (
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="text-[8.5px] text-slate-400 leading-snug tabular-nums">
+                                銀河ゲートが開いた。目安は総合力 {formatNum(CATEGORIES[XENO_ELEVEN_CAT].reqRating)}（月1回挑める）
+                              </div>
+                              <button
+                                type="button"
+                                onClick={challengeXenoEleven}
+                                className="px-2 py-1 bg-violet-700 hover:bg-violet-600 text-white text-[8.5px] font-bold cursor-pointer shrink-0"
+                              >
+                                👽 ゼノ・イレブンと試合
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
                       {canConviction && (
                         <div className="bg-slate-950 border border-indigo-900/70 p-1.5 flex items-center justify-between gap-2">
                           <div className="min-w-0">
@@ -12381,7 +12592,9 @@ ${activeChObj.rewardText}`}
                             <div className="text-[8px] text-amber-300/80">
                               条件: 結晶強化合計Lv.{ascReqCrystalLv}以上(現在{legLvSum}) ＆{' '}
                               {CATEGORIES[ascReqCatId].name}到達 ＆ 縛り{ascReqChallenges}個制覇(現在
-                              {clearedChallenges})（転生予定: 🏆+
+                              {clearedChallenges})
+                              {ascCount === 1 && ` ＆ 宇宙との交信でゼノ・イレブンに勝利(${gameState.cosmicContactWon ? '済' : '未'})`}
+                              （転生予定: 🏆+
                               {formatNum(ascensionGainPreview)}）
                             </div>
                             {/* v0.8: 何を持っていけるかを先に見せる（前世記憶のサルベージ） */}
