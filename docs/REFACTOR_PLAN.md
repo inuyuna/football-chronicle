@@ -352,7 +352,7 @@ Phase 1-2(d) で決めた `tone` enum をここで使う。
 
 ## Phase 7: 仕上げ
 
-### 7-1. Tailwind を Play CDN からビルドへ
+### 7-1. Tailwind を Play CDN からビルドへ（✅ v1.0 で済み。v4 ではなく v3。理由は ARCHITECTURE §4）
 
 `index.html` の `<script src="https://cdn.tailwindcss.com">` を外し、
 `@tailwindcss/vite` を入れる。**現状は CDN が落ちたら本番のスタイルが全部消える。**

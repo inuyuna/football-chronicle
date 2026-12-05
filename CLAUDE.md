@@ -169,6 +169,6 @@ type: `feat` / `fix` / `refactor` / `test` / `build` / `docs` / `chore`
 | 3 | 進路ゲノムの成長倍率に Lv5 クランプが掛かっていない（9箇所）。周回を重ねるほど壊れる | GAME_SPEC §5 🐞 |
 | 4 | `applyStatGrowth` がチャレンジ中のブレイクスルー封印を見ていない。UIと実挙動が食い違う | GAME_SPEC §2-3 🐞 |
 | 5 | 価格計算が JSX とハンドラで二重に書かれている（5項目）。表示と課金が静かにズレる | REFACTOR_PLAN Phase 2-1 |
-| 6 | Tailwind が Play CDN。CDN が落ちたら本番のスタイルが消える | REFACTOR_PLAN Phase 7-1 |
+| 6 | ~~Tailwind が Play CDN~~ → v1.0 で v3 のローカルビルドに移した（v4 はネイティブバイナリで落ちるので上げない） | REFACTOR_PLAN Phase 7-1 |
 | 7 | `useMemo` ゼロ。派生値60個が毎ティック全部再計算 | REFACTOR_PLAN Phase 6-2 |
 | 8 | JSX 2,500行に `aria-*` / `role` / `onKeyDown` が0件 | REFACTOR_PLAN Phase 7-2 |

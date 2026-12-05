@@ -1,6 +1,6 @@
 # ARCHITECTURE — Football Chronicle の現在地
 
-最終更新: 2026-12-04 / 対象: `src/App.jsx` 14,050行（v0.8.0）
+最終更新: 2026-12-06 / 対象: `src/App.jsx` 14,578行（v1.0 開発中・feat/v1.0）
 
 このファイルは「いまコードがどうなっているか」の地図。
 「どう直すか」は [REFACTOR_PLAN.md](REFACTOR_PLAN.md)、「ゲームのルール」は [GAME_SPEC.md](GAME_SPEC.md) に分けてある。
@@ -14,12 +14,13 @@
 
 | ファイル | 役割 | 行数 |
 |---|---|---|
-| `src/App.jsx` | データ定義・ゲームエンジン・UI の全部 | **14,050**（v0.8.0 時点。下の行範囲表は v0.35 時点のままで古い。関数名で grep すること） |
+| `src/App.jsx` | データ定義・ゲームエンジン・UI の全部 | **14,578**（v1.0 開発中。下の行範囲表は v0.35 時点のままで古い。関数名で grep すること） |
 | `src/lib/format.js` | `formatYen` / `formatNum`（テスト済み） | 28 |
 | `src/lib/purchase.js` | `calcBulkPurchase` / `calcBulkSingleResource`（テスト済み） | 43 |
-| `src/main.tsx` | `StrictMode` でマウントするだけ | 11 |
+| `src/main.tsx` | `StrictMode` でマウントするだけ。`tailwind.css` → `index.css` の順に読む | 12 |
+| `src/tailwind.css` / `tailwind.config.js` / `postcss.config.js` | Tailwind v3 のローカルビルド（v1.0〜） | — |
 | `src/App.css` / `src/index.css` | Vite スターターの残骸。App.jsx は一切参照していない | — |
-| `index.html` | Tailwind を **Play CDN** で読み込んでいる（後述の注意点） | 18 |
+| `index.html` | ルート要素と `viewport-fit=cover` だけ。Tailwind の CDN は v1.0 で外した | 13 |
 
 React のフック使用状況（App.jsx 全体）:
 
@@ -244,12 +245,10 @@ setInterval (tickMs = max(125, 1000/gameSpeed))
 さらに JSX 内で `calcBulkPurchase` をカード1枚ごとに呼んでいる（MAX購入時は内部でループ）。
 ゲームループが毎ティック `setGameState` するので、**実質毎ティック全件再計算**。
 
-### 🟠 P1: Tailwind が Play CDN
+### ✅ 解決済み（v1.0）: Tailwind が Play CDN だった
 
-`index.html` が `<script src="https://cdn.tailwindcss.com">` を読んでいる。
-`package.json` に tailwindcss の依存はない。
-つまり**ビルド成果物に CSS が含まれず、本番でも実行時に CDN の JIT が動いている**。
-CDN が落ちたらスタイルが全部消える。
+v1.0 で Tailwind v3 のローカルビルドに移した（`tailwind.config.js` / `postcss.config.js` / `src/tailwind.css`）。
+**v4 にしないこと。** v4 はネイティブバイナリ（`@tailwindcss/oxide`）を読むので、開発機の Application Control ポリシーで落ちる。
 
 ### 🟠 P1: `createInitialState` の位置引数 22〜26個 / `computeIndividualStatCaps` の位置引数 17個
 
@@ -380,3 +379,13 @@ WASM 回避を試した名残。Vite 7 では不要:
 - **前世記憶のサルベージ** `salvageRateOf` / `salvageLevels` / `salvageFlags`。上位転生（`handleConfirmCreator` の ascend）の中だけで使う
 - **宇宙との交信技術** `COSMIC_STAGES` / `investCosmic(open)` / `challengeXenoEleven` / `laplaceActive(s)`。解放条件（トロフィー75%）は画面側の `cosmicOpen` で判定してハンドラに渡す
 - **人生をまたいで残すキーを足すとき**は、`createInitialState` の persistentPerks 読み取りに加えて、持ち越しの4か所（縛り開始・縛り棄権・上位転生・タイムリープ）に書く。目印は `challengeLevels: { ...(prev|workingPrev.challengeLevels || {}) },` の行
+
+## v1.0 で増えた仕組み（2026-12-06）
+
+- **裏に回っている間** `isPageHidden` / `catchUpElapsed(elapsedMs)` / `VISIBILITY_CATCHUP_MIN_MS`。裏にいる間はゲームループを止め、戻ったら経過分をまとめて進める。起動時の経過分（`offlineDoneRef`）も同じ `catchUpElapsed` を使う。一時停止中・モーダル中は `catchUpBlockedRef` で止める
+- **セーブの版** `SAVE_FORMAT_VERSION`（いま 1）。オートセーブと書き出しに `saveVersion` を付ける。ない＝v1.0 より前。**キー `football_chronicle_v0_12_save` は変えない**。形式を変えたら番号を上げ、起動時の移行（`useState(() => { const parsed = initialBootInfo.loaded ...`）に足す
+- **セーブの復元** `applyImportedSave(text)`。テキストもファイル（`handleImportSaveFile`）も、localStorage に書いてから再読み込みする（起動時の移行を必ず通すため）。最終プレイ時刻はいまに置き換える。ファイル保存は `handleDownloadSave`
+- **スマホ（md 未満）の画面** `mobileView`（'practice' | 'panel'）と `mobileNavDefs` / `selectMobileNav`。PC 用の要素に `max-md:hidden` を付けて出し分けている（コンポーネントは分けていない）。遺伝子と転生はスマホでは1タブにまとめ、パネル上部の切り替えボタンで `bottomTab` を 'genomes' / 'reincarnate' に切り替える
+- **実況ティッカー** `tickerEntry` / `tickerRef` / `TICKER_IMPORTANT_TYPES`（levelup・story）/ `TICKER_LOCK_MS`。スマホだけ。トーストはスマホではティッカーに重ねて1枚だけ出す（`isMobileViewport()` で枚数を絞るのは `pushToast` 側）
+- **年代記の行** `chronicleLogList`。PC の左カラムとスマホの年代記で共用
+- **1周目のチュートリアル** `FIRST_LIFE_TUTORIAL`（7ステップ）/ `isTutorialLife(s)` / `TutorialPopup`（モジュール直下の部品）/ `tutorialStep`（描画直前に決める）/ `tutorialBlockRef`（ゲームループが読む）。指す先は `data-tutorial` 属性（stats / drill / speed / log / capbar / career / leap）。state は `tutorialDone`（済んだ id の配列）と `tutorialSkipped`。**テストと計測は `closeTutorialIfOpen` で閉じる**（閉じないと時間が止まったまま）
