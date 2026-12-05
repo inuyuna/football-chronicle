@@ -134,6 +134,8 @@ const GENERATION_CAP_GROWTH = 1.6;
 // 1ヶ月=1ティックなので、1倍速なら約12分ぶん。長く離れても
 // 1キャリア（約30年=360ヶ月）を大きく超えて飛ばさないための上限。
 const MAX_OFFLINE_MONTHS = 480;
+// 裏に回っていた時間がこれより短ければ、戻ったときにまとめて進めない（ループが止まっていた分だけ遅れる）
+const VISIBILITY_CATCHUP_MIN_MS = 10000;
 
 // いまのカテゴリに残れる最低ライン。要求総合力のこの割合を下回ると降格する。
 // 年齢ごとに、これより下のカテゴリへは落ちない。
@@ -4930,6 +4932,35 @@ export default function App() {
   // 放置ゲームなので、開いていない間も選手は育っているべき。
   // 最終プレイ時刻からの経過を1ティック=1ヶ月に換算してまとめて進める。
   // 進路選択や引退に当たったらそこで止める（勝手に選ばせない）。
+  // 経過時間ぶんの月をまとめて進める。起動時と、裏から戻ったとき（visibilitychange）の両方で使う
+  const catchUpElapsed = useCallback(
+    (elapsedMs) => {
+      const tickMs = Math.max(125, Math.floor(1000 / gameSpeed));
+      const ticks = Math.min(MAX_OFFLINE_MONTHS, Math.floor(elapsedMs / tickMs));
+      if (ticks <= 0) return;
+
+      setGameState((prev) => {
+        if (prev.isRetired || prev.pendingModal || prev.pendingUnlocks || prev.pendingEnding) return prev;
+        const cur = cloneStateForTick(prev);
+        let advanced = 0;
+        for (let i = 0; i < ticks; i++) {
+          if (cur.isRetired) break;
+          const requested = advanceOneMonth(cur, { suppressToast: true, compactLog: true });
+          advanced += 1;
+          if (requested) {
+            cur.pendingModal = requested;
+            break;
+          }
+        }
+        cur.offlineReport = { months: advanced, elapsedMs, capped: ticks >= MAX_OFFLINE_MONTHS };
+        return cur;
+      });
+    },
+    // advanceOneMonth は useCallback で安定している。gameSpeed が変わったときだけ作り直す
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [gameSpeed]
+  );
+
   const offlineDoneRef = useRef(false);
   useEffect(() => {
     if (offlineDoneRef.current) return;
@@ -4940,30 +4971,40 @@ export default function App() {
 
     const elapsedMs = Date.now() - last;
     if (elapsedMs < 60000) return; // 1分未満は無視（リロードなど）
-
-    const tickMs = Math.max(125, Math.floor(1000 / gameSpeed));
-    const ticks = Math.min(MAX_OFFLINE_MONTHS, Math.floor(elapsedMs / tickMs));
-    if (ticks <= 0) return;
-
-    setGameState((prev) => {
-      if (prev.isRetired || prev.pendingModal) return prev;
-      const cur = cloneStateForTick(prev);
-      let advanced = 0;
-      for (let i = 0; i < ticks; i++) {
-        if (cur.isRetired) break;
-        const requested = advanceOneMonth(cur, { suppressToast: true, compactLog: true });
-        advanced += 1;
-        if (requested) {
-          cur.pendingModal = requested;
-          break;
-        }
-      }
-      cur.offlineReport = { months: advanced, elapsedMs, capped: ticks >= MAX_OFFLINE_MONTHS };
-      return cur;
-    });
+    catchUpElapsed(elapsedMs);
     // マウント時に一度だけ走らせる
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // --- 裏に回っている間（v1.0） ---
+  //
+  // スマホでは、ブラウザを裏に回すとタイマーが止まる（または極端に間引かれる）。
+  // 以前はタブを閉じて開き直したときしか経過分を進めなかったので、
+  // アプリを切り替えて戻ってくると、その間の時間が丸ごと消えていた。
+  // 裏にいる間はゲームループを止め、戻ったときに経過時間ぶんをまとめて進める。
+  // ループを止めておかないと、間引かれながら進んだ分と二重に数えることになる。
+  const [isPageHidden, setIsPageHidden] = useState(() => typeof document !== 'undefined' && document.hidden);
+  const hiddenAtRef = useRef(null);
+  // 戻った瞬間の判定に、最新の一時停止・モーダルの状態を使う
+  const catchUpBlockedRef = useRef(false);
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.hidden) {
+        hiddenAtRef.current = Date.now();
+        setIsPageHidden(true);
+        return;
+      }
+      setIsPageHidden(false);
+      const since = hiddenAtRef.current;
+      hiddenAtRef.current = null;
+      if (!since || catchUpBlockedRef.current) return;
+      const elapsedMs = Date.now() - since;
+      if (elapsedMs < VISIBILITY_CATCHUP_MIN_MS) return;
+      catchUpElapsed(elapsedMs);
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, [catchUpElapsed]);
 
   // オフライン進行の結果を知らせる
   useEffect(() => {
@@ -7978,10 +8019,16 @@ export default function App() {
     ]
   );
 
+  // 裏から戻ったときにまとめて進めてよいか（一時停止中・モーダルを開いている間は進めない）
+  catchUpBlockedRef.current = Boolean(
+    isPaused || careerChoiceModal || truckEventModal || creatorModal.open || tutorialModalOpen
+  );
+
   // --- メインゲームループ（2x / 4x / 8x対応） ---
   useEffect(() => {
     if (
       isPaused ||
+      isPageHidden ||
       gameState.isRetired ||
       careerChoiceModal ||
       truckEventModal ||
@@ -8033,6 +8080,7 @@ export default function App() {
     return () => clearInterval(timer);
   }, [
     isPaused,
+    isPageHidden,
     gameSpeed,
     gameState.isRetired,
     careerChoiceModal,
