@@ -89,6 +89,9 @@ import {
 } from './data/seasonCalendar.js';
 
 const SAVE_KEY = 'football_chronicle_v0_12_save';
+// セーブの形式の版（v1.0〜）。キーは互換のため据え置き、形式の変更はこの番号で見分ける。
+// 0（＝この値がない）は v1.0 より前のセーブ。形式を変えたら上げて、読み込み時の移行を足す
+const SAVE_FORMAT_VERSION = 1;
 const LEGACY_SAVE_KEYS = [
   'football_chronicle_v19_save',
   'football_chronicle_v18_save',
@@ -4921,7 +4924,10 @@ export default function App() {
   useEffect(() => {
     try {
       // 最終プレイ時刻を一緒に残す。次に開いたときの経過分を進めるのに使う
-      localStorage.setItem(SAVE_KEY, JSON.stringify({ ...gameState, lastPlayedAt: Date.now() }));
+      localStorage.setItem(
+        SAVE_KEY,
+        JSON.stringify({ ...gameState, saveVersion: SAVE_FORMAT_VERSION, lastPlayedAt: Date.now() })
+      );
     } catch (e) {
       // ignore
     }
@@ -9873,9 +9879,11 @@ export default function App() {
   };
 
   // --- セーブ書き出し・復元・初期化 ---
+  const exportableSave = () => ({ ...gameState, saveVersion: SAVE_FORMAT_VERSION, exportedAt: Date.now() });
+
   const handleExportSave = () => {
     try {
-      const json = JSON.stringify(gameState);
+      const json = JSON.stringify(exportableSave());
       setSaveTransferText(json);
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(json).catch(() => {});
@@ -9886,20 +9894,69 @@ export default function App() {
     }
   };
 
-  const handleImportSave = () => {
+  // ファイルに保存（v1.0）。スマホではクリップボードの長文コピーが失敗しやすいので、ファイルでも残せるようにする
+  const handleDownloadSave = () => {
     try {
-      const parsed = JSON.parse(saveTransferText.trim());
-      if (!parsed || !parsed.stats || typeof parsed.stats.tec !== 'number') {
-        pushToast('⚠️ 無効なセーブデータ', '正しいセーブJSONテキストを貼り付けてください。', 'rose');
-        return;
-      }
-      localStorage.setItem(SAVE_KEY, JSON.stringify(parsed));
-      setGameState(parsed);
-      setShowHelp(false);
-      pushToast('✅ セーブデータ復元完了', 'データを正常に読み込みました！', 'emerald');
-    } catch (e) {
-      pushToast('⚠️ 復元エラー', 'JSON形式が正しくありません。', 'rose');
+      const json = JSON.stringify(exportableSave());
+      const d = new Date();
+      const pad = (n) => String(n).padStart(2, '0');
+      const stamp = `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}`;
+      const gen = gameState.totalGenerations || gameState.generation || 1;
+      const blob = new Blob([json], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `football-chronicle_周回${gen}_${stamp}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      pushToast('💾 セーブをファイルに保存', a.download, 'sky');
+    } catch {
+      pushToast('⚠️ 保存失敗', 'ファイルを作れませんでした。テキストの書き出しを使ってください。', 'rose');
     }
+  };
+
+  // 読み込んだセーブは localStorage に書いてから再読み込みする。
+  // 起動時の移行処理（古い版のセーブの補正）を必ず通すため。setGameState で直接入れると素通りする。
+  const applyImportedSave = (text) => {
+    let parsed;
+    try {
+      parsed = JSON.parse(String(text || '').trim());
+    } catch {
+      pushToast('⚠️ 復元エラー', 'JSON形式が正しくありません。', 'rose');
+      return;
+    }
+    if (!parsed || !parsed.stats || typeof parsed.stats.tec !== 'number') {
+      pushToast('⚠️ 無効なセーブデータ', '正しいセーブJSONを指定してください。', 'rose');
+      return;
+    }
+    if ((parsed.saveVersion || 0) > SAVE_FORMAT_VERSION) {
+      pushToast('⚠️ 新しい版のセーブ', 'このセーブは、いまより新しい版のゲームで作られています。ページを再読み込みしてから試してください。', 'rose');
+      return;
+    }
+    try {
+      // 書き出した時刻からの経過分を進めないよう、最終プレイ時刻はいまにする
+      const { exportedAt: _exportedAt, ...rest } = parsed;
+      localStorage.setItem(SAVE_KEY, JSON.stringify({ ...rest, lastPlayedAt: Date.now() }));
+    } catch {
+      pushToast('⚠️ 復元エラー', 'ブラウザにセーブを書き込めませんでした。', 'rose');
+      return;
+    }
+    window.location.reload();
+  };
+
+  const handleImportSave = () => applyImportedSave(saveTransferText);
+
+  const saveFileInputRef = useRef(null);
+  const handleImportSaveFile = (e) => {
+    const file = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => applyImportedSave(reader.result);
+    reader.onerror = () => pushToast('⚠️ 読み込み失敗', 'ファイルを読めませんでした。', 'rose');
+    reader.readAsText(file);
   };
 
   const handleHardReset = () => {
@@ -14031,6 +14088,27 @@ ${activeChObj.rewardText}`}
                 >
                   <Upload size={11} /> テキストから復元
                 </button>
+              </div>
+              <div className="flex gap-1">
+                <button
+                  onClick={handleDownloadSave}
+                  className="flex-1 py-1 px-2 bg-sky-950 hover:bg-sky-900 border border-sky-600 text-sky-200 font-bold flex items-center justify-center gap-1 cursor-pointer"
+                >
+                  <Download size={11} /> ファイルに保存
+                </button>
+                <button
+                  onClick={() => saveFileInputRef.current && saveFileInputRef.current.click()}
+                  className="flex-1 py-1 px-2 bg-emerald-950 hover:bg-emerald-900 border border-emerald-600 text-emerald-200 font-bold flex items-center justify-center gap-1 cursor-pointer"
+                >
+                  <Upload size={11} /> ファイルから復元
+                </button>
+                <input
+                  ref={saveFileInputRef}
+                  type="file"
+                  accept=".json,application/json"
+                  onChange={handleImportSaveFile}
+                  className="hidden"
+                />
               </div>
               <textarea
                 rows={2}
