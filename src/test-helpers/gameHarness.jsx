@@ -87,6 +87,13 @@ export async function closeTutorialIfOpen() {
       tutorial.click();
     });
   }
+  // v1.0: 1周目の吹き出し型チュートリアル。出ている間は時間が止まるので、計測・テストでは閉じる
+  const firstLife = screen.queryByRole('button', { name: /チュートリアルを閉じる/ });
+  if (firstLife) {
+    await act(async () => {
+      firstLife.click();
+    });
+  }
 }
 
 /** モーダルを抜けてゲームを開始する */

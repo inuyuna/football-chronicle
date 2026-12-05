@@ -70,6 +70,57 @@ describe('ゲームが起動して時間が進む', () => {
   });
 });
 
+describe('1周目のチュートリアル（v1.0）', () => {
+  it('吹き出しが出ている間は時間が止まり、Step 2 は練習を1回すると終わる', async () => {
+    await act(async () => {
+      render(<App />);
+    });
+    await act(async () => {
+      screen.getByRole('button', { name: /キャリアを開始する/ }).click();
+    });
+    await resumeIfPaused();
+
+    // Step 1：時間は止まったまま
+    expect(screen.getByRole('dialog', { name: /チュートリアル 1\/7/ })).toBeTruthy();
+    const start = readSave();
+    await advanceMonths(3);
+    expect(readSave().age * 12 + readSave().month).toBe(start.age * 12 + start.month);
+
+    // Step 2：「次へ」はなく、練習をすると進む
+    await act(async () => {
+      screen.getByRole('button', { name: '次へ' }).click();
+    });
+    expect(screen.getByRole('dialog', { name: /チュートリアル 2\/7/ })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '次へ' })).toBeNull();
+    await act(async () => {
+      document.querySelector('[data-tutorial="drill"]').click();
+    });
+    expect(screen.getByRole('dialog', { name: /チュートリアル 3\/7/ })).toBeTruthy();
+    expect(readSave().tutorialDone).toEqual([1, 2]);
+
+    // Step 3 を閉じると時間が進む
+    await act(async () => {
+      screen.getByRole('button', { name: '次へ' }).click();
+    });
+    await advanceMonths(2);
+    expect(readSave().age * 12 + readSave().month).toBeGreaterThan(start.age * 12 + start.month);
+  });
+
+  it('「チュートリアルを閉じる」で以後出なくなる', async () => {
+    await act(async () => {
+      render(<App />);
+    });
+    await act(async () => {
+      screen.getByRole('button', { name: /キャリアを開始する/ }).click();
+    });
+    await act(async () => {
+      screen.getByRole('button', { name: /チュートリアルを閉じる/ }).click();
+    });
+    expect(screen.queryByRole('dialog', { name: /チュートリアル/ })).toBeNull();
+    expect(readSave().tutorialSkipped).toBe(true);
+  });
+});
+
 describe('進路選択（過去にまったく発火しなかった箇所の回帰テスト）', () => {
   it('7歳4月に進路選択モーダルが開く', async () => {
     await startNewCareer();

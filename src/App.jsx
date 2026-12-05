@@ -95,6 +95,171 @@ const SAVE_FORMAT_VERSION = 1;
 // スマホの実況ティッカーで、普通のログに上書きさせない種類と、その最低表示時間
 const TICKER_IMPORTANT_TYPES = ['levelup', 'story'];
 const TICKER_LOCK_MS = 4000;
+
+// --- 1周目のチュートリアル（v1.0・Gemini 第9回答 §3、第10回答 §1-3） ---
+// 1周目（上位転生前・通算1周目）だけ出す。1〜3は始めた直後に順番に、4〜7はその場面が来たときに1回ずつ出す。
+// 吹き出しが出ている間は時間を止める。target は画面の要素に付けた data-tutorial の値
+const FIRST_LIFE_TUTORIAL = [
+  {
+    id: 1,
+    target: 'stats',
+    title: 'これが君の能力',
+    text: '君はサッカーが大好きだが、才能はゼロの少年だ。まずは練習で体を動かそう。'
+  },
+  {
+    id: 2,
+    target: 'drill',
+    title: '練習する',
+    text: 'ここをタップして練習しよう。体力を消費して、少しずつ能力が伸びる。',
+    waitForAction: true
+  },
+  {
+    id: 3,
+    target: 'speed',
+    title: '時間を進める',
+    text: '時間が進むと月日が流れ、試合は大会日程どおり自動で行われる。ここで時間を止めたり、速さを変えたりできる。'
+  },
+  {
+    id: 4,
+    target: 'log',
+    title: '初めての試合',
+    text: '初めての試合だ。最初は全く歯が立たないが、試合に出ることで経験が積み上がる。結果はここに流れる。'
+  },
+  {
+    id: 5,
+    target: 'capbar',
+    title: '才能の器',
+    text: 'この白い線が、いまの君の「才能の器」だ。これを超えると、成長が極端に鈍くなる。'
+  },
+  {
+    id: 6,
+    target: 'career',
+    title: '進路を選ぶ',
+    text: '年齢を重ねると、進学やクラブを選ぶ時が来る。自分の道を選ぼう。'
+  },
+  {
+    id: 7,
+    target: 'leap',
+    title: '最初の人生の終わり',
+    text: '才能のない最初の人生はここで終わる。だが君には「記憶を持ったまま5歳へ戻る力」がある。2周目からが本当の始まりだ。'
+  }
+];
+const isTutorialLife = (s) => (s?.totalGenerations || s?.generation || 1) === 1 && (s?.ascensionCount || 0) === 0;
+
+// 吹き出し。指す要素の位置を測り、その上か下に出す。要素が見えないときは画面の上に出す
+function TutorialPopup({ step, total, onNext, onSkip }) {
+  const [rect, setRect] = useState(null);
+  useEffect(() => {
+    const measure = () => {
+      const els = [...document.querySelectorAll(`[data-tutorial="${step.target}"]`)];
+      const el = els.find((e) => {
+        const r = e.getBoundingClientRect();
+        return r.width > 0 && r.height > 0;
+      });
+      if (!el) {
+        setRect(null);
+        return;
+      }
+      const r = el.getBoundingClientRect();
+      setRect((prev) =>
+        prev && prev.top === r.top && prev.left === r.left && prev.width === r.width && prev.height === r.height
+          ? prev
+          : { top: r.top, left: r.left, width: r.width, height: r.height }
+      );
+    };
+    // 指す先が画面の外（スマホで下の方にある練習ボタンなど）なら、見える位置までスクロールする
+    const first = [...document.querySelectorAll(`[data-tutorial="${step.target}"]`)].find(
+      (e) => e.getBoundingClientRect().width > 0
+    );
+    if (first) {
+      const r0 = first.getBoundingClientRect();
+      if (r0.top < 0 || r0.bottom > window.innerHeight) first.scrollIntoView({ block: 'center' });
+    }
+    measure();
+    const timer = setInterval(measure, 250);
+    window.addEventListener('resize', measure);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('resize', measure);
+    };
+  }, [step.target]);
+
+  const vw = typeof window !== 'undefined' ? window.innerWidth : 800;
+  const vh = typeof window !== 'undefined' ? window.innerHeight : 600;
+  const popW = Math.min(320, vw - 16);
+  const popH = 150;
+  let popTop = 8;
+  let arrow = null;
+  if (rect) {
+    const below = rect.top + rect.height + 10;
+    const above = rect.top - 10 - popH;
+    if (below + popH <= vh - 8) {
+      popTop = below;
+      arrow = 'up';
+    } else if (above >= 8) {
+      popTop = above;
+      arrow = 'down';
+    } else {
+      popTop = Math.max(8, Math.min(vh - popH - 8, below));
+    }
+  }
+  const centerX = rect ? rect.left + rect.width / 2 : vw / 2;
+  const popLeft = Math.max(8, Math.min(vw - popW - 8, centerX - popW / 2));
+  const arrowLeft = Math.max(12, Math.min(popW - 24, centerX - popLeft - 8));
+
+  return (
+    <>
+      {rect && (
+        <div
+          className="fixed z-[60] pointer-events-none border-2 border-amber-400 shadow-[0_0_0_4px_rgba(251,191,36,0.25)]"
+          style={{ top: rect.top - 3, left: rect.left - 3, width: rect.width + 6, height: rect.height + 6 }}
+        />
+      )}
+      <div
+        role="dialog"
+        aria-label={`チュートリアル ${step.id}/${total}：${step.title}`}
+        className="fixed z-[61] bg-slate-900 border-2 border-amber-400 p-2 text-[11px] text-slate-100 shadow-xl"
+        style={{ top: popTop, left: popLeft, width: popW }}
+      >
+        {arrow && (
+          <div
+            className={`absolute w-0 h-0 border-x-8 border-x-transparent ${
+              arrow === 'up' ? 'bottom-full border-b-8 border-b-amber-400' : 'top-full border-t-8 border-t-amber-400'
+            }`}
+            style={{ left: arrowLeft }}
+          />
+        )}
+        <div className="flex items-center justify-between gap-2 mb-1">
+          <span className="font-bold text-amber-300">
+            {arrow === 'down' ? '👇' : '👆'} {step.title}
+          </span>
+          <span className="font-mono text-[9px] text-slate-500">
+            {step.id}/{total}
+          </span>
+        </div>
+        <p className="leading-relaxed">{step.text}</p>
+        <div className="mt-1.5 flex items-center justify-between gap-2">
+          <button
+            onClick={onSkip}
+            className="text-[9px] text-slate-500 hover:text-slate-300 underline cursor-pointer"
+          >
+            チュートリアルを閉じる
+          </button>
+          {step.waitForAction ? (
+            <span className="text-[9px] text-amber-200">枠の中をタップ</span>
+          ) : (
+            <button
+              onClick={onNext}
+              className="px-3 py-1 bg-amber-600 hover:bg-amber-500 text-slate-950 font-bold cursor-pointer"
+            >
+              {step.id === FIRST_LIFE_TUTORIAL.length ? 'わかった' : '次へ'}
+            </button>
+          )}
+        </div>
+      </div>
+    </>
+  );
+}
 const LEGACY_SAVE_KEYS = [
   'football_chronicle_v19_save',
   'football_chronicle_v18_save',
@@ -4852,6 +5017,8 @@ export default function App() {
   const [mobileLogOpen, setMobileLogOpen] = useState(false);
   const [tickerEntry, setTickerEntry] = useState(null);
   const tickerRef = useRef({ lockedUntil: 0, lastSeenId: null });
+  // チュートリアルの吹き出しが出ている間は時間を止める（ゲームループから読む）
+  const tutorialBlockRef = useRef(false);
   const [buyAmount, setBuyAmount] = useState(1);
   // [⚙ 方針・自動化] ドロワー。年代記は左カラムに常設したので、開閉はこちらに使う（v0.6）
   const [showPolicyDrawer, setShowPolicyDrawer] = useState(false);
@@ -8087,6 +8254,8 @@ export default function App() {
     const timer = setInterval(() => {
       setGameState((prev) => {
         if (prev.isRetired) return prev;
+        // 1周目のチュートリアルの吹き出しを読んでいる間も止める
+        if (tutorialBlockRef.current) return prev;
         // 新機能の解放モーダルを読んでいる間も止める
         if (prev.pendingUnlocks) return prev;
         // エンディングの本文を読んでいる間も止める
@@ -8146,6 +8315,9 @@ export default function App() {
       const ok = executeDrillInternal(next, drillId, false);
       if (!ok) return prev;
       checkGenomeAwakening(next);
+      // 1周目のチュートリアル Step 2（練習ボタン）は、実際に1回練習したら終わる
+      const tDone = next.tutorialDone || [];
+      if (isTutorialLife(next) && tDone.includes(1) && !tDone.includes(2)) next.tutorialDone = [...tDone, 2];
       return next;
     });
   };
@@ -10553,6 +10725,44 @@ export default function App() {
     };
   })();
 
+  // --- 1周目のチュートリアル：いま出す吹き出し ---
+  // 器に一番近い能力のバーを Step 5 で指す
+  const tutorialCapKey = statCapRows.reduce(
+    (best, st) => (st.val / Math.max(st.cap, 0.0001) > best.ratio ? { key: st.key, ratio: st.val / Math.max(st.cap, 0.0001) } : best),
+    { key: statCapRows[0]?.key, ratio: -1 }
+  ).key;
+  const tutorialStep = (() => {
+    if (!isTutorialLife(gameState) || gameState.tutorialSkipped) return null;
+    if (creatorModal.open || tutorialModalOpen || gameState.pendingUnlocks || gameState.pendingEnding) return null;
+    const done = gameState.tutorialDone || [];
+    const otherModal = Boolean(careerChoiceModal || truckEventModal);
+    const anyAtCap = statCapRows.some((st) => st.val >= st.cap * 0.98);
+    for (const st of FIRST_LIFE_TUTORIAL) {
+      if (done.includes(st.id)) continue;
+      if (st.id <= 3) {
+        if (otherModal || gameState.isRetired) continue;
+        return st;
+      }
+      if (st.id === 4 && gameState.lastMatchReport && !otherModal && !gameState.isRetired) return st;
+      if (st.id === 5 && anyAtCap && !otherModal && !gameState.isRetired) return st;
+      if (st.id === 6 && careerChoiceModal && !careerModalHidden) return st;
+      if (st.id === 7 && gameState.isRetired && !otherModal) return st;
+    }
+    return null;
+  })();
+  tutorialBlockRef.current = Boolean(tutorialStep);
+  // スマホで選手シート・練習・器を指すときは、練習タブを開いておく（ほかのタブにいると指す先が見えない）
+  const tutorialTarget = tutorialStep ? tutorialStep.target : null;
+  useEffect(() => {
+    if (tutorialTarget === 'stats' || tutorialTarget === 'drill' || tutorialTarget === 'capbar') {
+      setMobileView('practice');
+    }
+  }, [tutorialTarget]);
+  const completeTutorialStep = (id) =>
+    setGameState((prev) => ({ ...prev, tutorialDone: [...new Set([...(prev.tutorialDone || []), id])] }));
+  const skipTutorial = () => setGameState((prev) => ({ ...prev, tutorialSkipped: true }));
+  const restartTutorial = () => setGameState((prev) => ({ ...prev, tutorialDone: [], tutorialSkipped: false }));
+
   return (
     <div className="h-dvh md:h-screen bg-slate-950 text-slate-200 flex flex-col font-sans select-none overflow-hidden">
       {/* ================= ヘッダーバー（1.5x / 2x / 3x対応） ================= */}
@@ -10605,6 +10815,7 @@ ${activeChObj.rewardText}`}
         <div className="flex items-center gap-1 shrink-0">
           <button
             onClick={() => setIsPaused((v) => !v)}
+            data-tutorial="speed"
             title={isPaused ? '時間を進める' : '時間を止める'}
             className={`px-1.5 py-0.5 text-[10px] font-mono border cursor-pointer ${
               isPaused
@@ -10780,6 +10991,7 @@ ${activeChObj.rewardText}`}
         onClick={() => setMobileLogOpen((v) => !v)}
         aria-expanded={mobileLogOpen}
         aria-label="実況・年代記を開く"
+        data-tutorial="log"
         className={`md:hidden shrink-0 h-7 px-2 flex items-center gap-1.5 border-b text-[10px] text-left cursor-pointer ${
           toasts[0] ? 'bg-amber-950/80 border-amber-600' : 'bg-slate-950 border-indigo-900/70'
         }`}
@@ -10880,7 +11092,7 @@ ${activeChObj.rewardText}`}
             </div>
 
             {/* 能力：才能の器（上限）の位置に縦線を引く。器を超えた部分は色を変え、伸び率を出す */}
-            <div className="bg-slate-950 border border-slate-800 p-1.5 space-y-1 tabular-nums">
+            <div data-tutorial="stats" className="bg-slate-950 border border-slate-800 p-1.5 space-y-1 tabular-nums">
               <div className="flex items-center justify-between text-[8.5px]">
                 <span className="font-bold text-slate-300">能力</span>
                 <span className="text-slate-500">
@@ -10899,7 +11111,10 @@ ${activeChObj.rewardText}`}
                       )}
                     </span>
                   </div>
-                  <div className="relative w-full h-1.5 bg-slate-900 overflow-hidden">
+                  <div
+                    data-tutorial={st.key === tutorialCapKey ? 'capbar' : undefined}
+                    className="relative w-full h-1.5 bg-slate-900 overflow-hidden"
+                  >
                     <div
                       className={`absolute inset-y-0 left-0 ${st.barColor}`}
                       style={{ width: `${st.underPct}%` }}
@@ -10998,7 +11213,10 @@ ${activeChObj.rewardText}`}
 
           {/* 📖 実況・年代記。周囲の反応はいちばん上に固定し、その下に出来事を新しい順で流す */}
           <div className="flex-1 min-h-0 max-md:hidden bg-slate-950 border border-indigo-800/70 flex flex-col">
-            <div className="shrink-0 px-1.5 py-0.5 border-b border-slate-800 flex items-center gap-1 text-[8.5px] font-bold text-amber-300">
+            <div
+              data-tutorial="log"
+              className="shrink-0 px-1.5 py-0.5 border-b border-slate-800 flex items-center gap-1 text-[8.5px] font-bold text-amber-300"
+            >
               <MessageSquareQuote size={10} /> 実況・年代記
             </div>
             {/* 年代記の先頭と同じ文のときは二重に出さない */}
@@ -11022,6 +11240,7 @@ ${activeChObj.rewardText}`}
               </span>
               <button
                 onClick={() => openCreatorModal('reincarnate')}
+                data-tutorial="leap"
                 className="px-2.5 py-1 bg-purple-600 hover:bg-purple-500 text-white font-bold text-[10px] cursor-pointer shrink-0"
               >
                 タイムリープ実行 (+💎{formatNum(legacyGain)})
@@ -11062,7 +11281,7 @@ ${activeChObj.rewardText}`}
 
             {/* スマホ（sm未満）は1列・高さ42pxの横並びにして、練習5つを1画面に収める（Gemini 第7回答 §UI） */}
             <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-5 gap-1">
-              {DRILLS_DEF.filter((d) => gameState.unlocks[d.id]).map((drill) => {
+              {DRILLS_DEF.filter((d) => gameState.unlocks[d.id]).map((drill, drillIdx) => {
                 const isAuto = gameState.autoActions.includes(drill.id);
                 const mRaw = gameState.mastery?.[drill.id] || 0;
                 const mLv = Math.floor(mRaw / 30);
@@ -11100,6 +11319,7 @@ ${activeChObj.rewardText}`}
 
                     <button
                       onClick={() => handleDrillClick(drill.id)}
+                      data-tutorial={drillIdx === 0 ? 'drill' : undefined}
                       disabled={!canAfford || gameState.isRetired}
                       className="text-left my-0.5 disabled:opacity-45 cursor-pointer flex-1 flex flex-col justify-center min-w-0 max-sm:my-0"
                     >
@@ -13362,6 +13582,15 @@ ${activeChObj.rewardText}`}
         </main>
 
       </div>
+      {tutorialStep && (
+        <TutorialPopup
+          step={tutorialStep}
+          total={FIRST_LIFE_TUTORIAL.length}
+          onNext={() => completeTutorialStep(tutorialStep.id)}
+          onSkip={skipTutorial}
+        />
+      )}
+
       {/* ================= スマホ：ボトムナビ（v1.0・Gemini 第9回答 §4-1） ================= */}
       <nav
         aria-label="画面の切り替え"
@@ -13761,7 +13990,9 @@ ${activeChObj.rewardText}`}
           <div className="bg-slate-900 border border-amber-500/80 max-w-lg w-full p-3 space-y-2 text-xs">
             <div className="border-b border-slate-800 pb-1.5 flex items-start justify-between gap-2">
               <div>
-                <div className="font-bold text-sm text-amber-300">{careerChoiceModal.heading}</div>
+                <div data-tutorial="career" className="font-bold text-sm text-amber-300">
+                  {careerChoiceModal.heading}
+                </div>
                 <div className="text-[10px] text-slate-300">{careerChoiceModal.sub}</div>
               </div>
               <button
@@ -14234,6 +14465,17 @@ ${activeChObj.rewardText}`}
 
             {/* セーブデータ管理セクション */}
             <div className="border-t border-slate-800 pt-2 space-y-1.5">
+              {isTutorialLife(gameState) && (
+                <button
+                  onClick={() => {
+                    restartTutorial();
+                    setShowHelp(false);
+                  }}
+                  className="w-full mb-1.5 py-1 px-2 bg-amber-950 hover:bg-amber-900 border border-amber-600 text-amber-200 font-bold cursor-pointer"
+                >
+                  🔰 1周目のチュートリアルをもう一度見る
+                </button>
+              )}
               <div className="font-bold text-slate-200">💾 セーブデータのバックアップ・復元</div>
               <div className="flex gap-1">
                 <button
