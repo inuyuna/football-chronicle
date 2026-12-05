@@ -92,6 +92,9 @@ const SAVE_KEY = 'football_chronicle_v0_12_save';
 // セーブの形式の版（v1.0〜）。キーは互換のため据え置き、形式の変更はこの番号で見分ける。
 // 0（＝この値がない）は v1.0 より前のセーブ。形式を変えたら上げて、読み込み時の移行を足す
 const SAVE_FORMAT_VERSION = 1;
+// スマホの実況ティッカーで、普通のログに上書きさせない種類と、その最低表示時間
+const TICKER_IMPORTANT_TYPES = ['levelup', 'story'];
+const TICKER_LOCK_MS = 4000;
 const LEGACY_SAVE_KEYS = [
   'football_chronicle_v19_save',
   'football_chronicle_v18_save',
@@ -4844,6 +4847,11 @@ export default function App() {
   const [investSubTab, setInvestSubTab] = useState('gear');
   const [genomeSubTab, setGenomeSubTab] = useState('active');
   const [leapSubTab, setLeapSubTab] = useState('crystal');
+  // スマホ（幅768px未満）の画面（v1.0）。'practice' は選手シート＋練習、'panel' は bottomTab の中身を出す
+  const [mobileView, setMobileView] = useState('practice');
+  const [mobileLogOpen, setMobileLogOpen] = useState(false);
+  const [tickerEntry, setTickerEntry] = useState(null);
+  const tickerRef = useRef({ lockedUntil: 0, lastSeenId: null });
   const [buyAmount, setBuyAmount] = useState(1);
   // [⚙ 方針・自動化] ドロワー。年代記は左カラムに常設したので、開閉はこちらに使う（v0.6）
   const [showPolicyDrawer, setShowPolicyDrawer] = useState(false);
@@ -5059,6 +5067,33 @@ export default function App() {
       ...(s.log || [])
     ].slice(0, 60);
   };
+
+  // --- スマホの実況ティッカー（v1.0・Gemini 第9回答 §4-2） ---
+  // 最新の1行だけを出す。昇格・降格・優勝・初体験・ストーリー（ログの種類 levelup / story）は
+  // 最低 TICKER_LOCK_MS のあいだ出し続け、そのあいだに来た普通のログでは上書きしない。
+  useEffect(() => {
+    const log = gameState.log || [];
+    if (log.length === 0) return;
+    const st = tickerRef.current;
+    if (st.lastSeenId == null) {
+      st.lastSeenId = log[0].id;
+      setTickerEntry(log[0]);
+      return;
+    }
+    const seenIdx = log.findIndex((e) => e.id === st.lastSeenId);
+    const fresh = log.slice(0, seenIdx === -1 ? log.length : seenIdx);
+    st.lastSeenId = log[0].id;
+    if (fresh.length === 0) return;
+    const now = Date.now();
+    const important = fresh.find((e) => TICKER_IMPORTANT_TYPES.includes(e.type));
+    if (important) {
+      st.lockedUntil = now + TICKER_LOCK_MS;
+      setTickerEntry(important);
+      return;
+    }
+    if (now < st.lockedUntil) return;
+    setTickerEntry(fresh[0]);
+  }, [gameState.log]);
 
   // --- ZONEゲージ加算＆自動発動処理 ---
   const addZoneCharge = useCallback(
@@ -10425,6 +10460,57 @@ export default function App() {
     if (!bottomTabVisible) setBottomTab('matches');
   }, [bottomTabVisible]);
 
+  // スマホのボトムナビ（v1.0・Gemini 第9回答 §4-1）。中身は上の tabDefs と同じで、遺伝子と転生を1つにまとめる。
+  // 未解放のタブは出さない（docs/GAME_DESIGN.md §21）
+  const hasTab = (id) => tabDefs.some((tab) => tab.id === id);
+  const mobileNavDefs = [
+    { id: 'practice', icon: '🏃', label: '練習', show: true },
+    { id: 'matches', icon: '⚽', label: '試合', show: true },
+    { id: 'upgrades', icon: '🎒', label: '育成', show: hasTab('upgrades') },
+    { id: 'social', icon: '🤝', label: '人脈', show: hasTab('social') },
+    { id: 'leap', icon: '🧬', label: '転生・遺伝子', show: hasTab('reincarnate') || hasTab('genomes') },
+    { id: 'hall', icon: '🏆', label: '殿堂', show: true }
+  ].filter((t) => t.show);
+  const activeMobileNav =
+    mobileView === 'practice'
+      ? 'practice'
+      : bottomTab === 'genomes' || bottomTab === 'reincarnate'
+        ? 'leap'
+        : bottomTab;
+  const selectMobileNav = (id) => {
+    if (id === 'practice') {
+      setMobileView('practice');
+      return;
+    }
+    setMobileView('panel');
+    if (id === 'leap') {
+      if (bottomTab !== 'genomes' && bottomTab !== 'reincarnate') {
+        setBottomTab(hasTab('reincarnate') ? 'reincarnate' : 'genomes');
+      }
+      return;
+    }
+    setBottomTab(id);
+  };
+
+  // 実況・年代記の本文。PC では左カラム、スマホではティッカーを押すと開く
+  const chronicleLogList = gameState.log.map((entry) => (
+    <div
+      key={entry.id}
+      className={`border-l-2 pl-1.5 py-0.5 leading-snug ${
+        entry.type === 'levelup'
+          ? 'border-amber-400 text-amber-200 bg-amber-950/20'
+          : entry.type === 'match'
+            ? 'border-emerald-500 text-emerald-200'
+            : entry.type === 'story'
+              ? 'border-purple-400 text-purple-200 bg-purple-950/20'
+              : 'border-slate-700 text-slate-400'
+      }`}
+    >
+      <span className="font-mono text-[8px] text-slate-500">[{entry.stamp}] </span>
+      {entry.text}
+    </div>
+  ));
+
   // --- 左カラムの能力バー（v0.6）---
   // 器（上限）の位置に縦線を引き、超えた部分は色を変える。
   // 超過中の伸び率は applyStatGrowth と同じ式（src/lib/growth.js）で出す。
@@ -10468,7 +10554,7 @@ export default function App() {
   })();
 
   return (
-    <div className="min-h-screen md:h-screen bg-slate-950 text-slate-200 flex flex-col font-sans select-none overflow-x-hidden md:overflow-hidden">
+    <div className="h-dvh md:h-screen bg-slate-950 text-slate-200 flex flex-col font-sans select-none overflow-hidden">
       {/* ================= ヘッダーバー（1.5x / 2x / 3x対応） ================= */}
       <header className="shrink-0 bg-slate-900 border-b border-slate-800 px-2 py-1 flex flex-wrap items-center justify-between gap-1.5 max-w-full">
         <div className="flex items-center gap-1.5 min-w-0">
@@ -10505,7 +10591,10 @@ ${activeChObj.rewardText}`}
           <span className="font-bold text-xs text-slate-100 truncate">{gameState.playerName}</span>
           {/* 称号は自分で選ぶ（v0.7.1・Gemini 第5回答 §3-3）。押すと殿堂タブの称号一覧へ */}
           <button
-            onClick={() => setBottomTab('hall')}
+            onClick={() => {
+              setBottomTab('hall');
+              setMobileView('panel');
+            }}
             title="称号。殿堂・統計タブで、手に入れた称号から選んで付けられる"
             className="font-mono text-[8.5px] font-bold px-1.5 py-0.2 border shrink-0 border-slate-500 text-slate-200 bg-slate-900 hover:bg-slate-800 cursor-pointer"
           >
@@ -10684,10 +10773,46 @@ ${activeChObj.rewardText}`}
         </span>
       </div>
 
+      {/* ================= スマホ：実況ティッカー（v1.0） =================
+          最新の1行だけ。通知（トースト）はここに重ねて1枚だけ出し、操作ボタンを隠さない。押すと年代記が開く */}
+      <button
+        type="button"
+        onClick={() => setMobileLogOpen((v) => !v)}
+        aria-expanded={mobileLogOpen}
+        aria-label="実況・年代記を開く"
+        className={`md:hidden shrink-0 h-7 px-2 flex items-center gap-1.5 border-b text-[10px] text-left cursor-pointer ${
+          toasts[0] ? 'bg-amber-950/80 border-amber-600' : 'bg-slate-950 border-indigo-900/70'
+        }`}
+      >
+        {toasts[0] ? (
+          <span className="flex-1 min-w-0 truncate text-amber-100">
+            <strong className="text-amber-300">{toasts[0].title}</strong> {toasts[0].desc}
+          </span>
+        ) : (
+          <span
+            className={`flex-1 min-w-0 truncate ${
+              tickerEntry && TICKER_IMPORTANT_TYPES.includes(tickerEntry.type) ? 'text-amber-200 font-bold' : 'text-slate-300'
+            }`}
+          >
+            {tickerEntry ? tickerEntry.text : ''}
+          </span>
+        )}
+        <span className="shrink-0 text-slate-500 text-[9px]">{mobileLogOpen ? '▲' : '▼'}</span>
+      </button>
+      {mobileLogOpen && (
+        <div className="md:hidden shrink-0 max-h-[45dvh] overflow-y-auto bg-slate-950 border-b border-indigo-800/70 p-1 space-y-1 text-[9px] text-left">
+          {chronicleLogList}
+        </div>
+      )}
+
       {/* ================= メインコンテンツ（1画面完全完結設計） ================= */}
       <div className="flex-1 min-h-0 flex flex-col md:flex-row gap-1 p-1 overflow-y-auto md:overflow-hidden">
         {/* ---------- 左カラム：体と能力と、実況・年代記（v0.6） ---------- */}
-        <aside className="md:w-72 lg:w-80 shrink-0 bg-slate-900/90 border border-slate-800 p-1.5 flex flex-col gap-1 md:overflow-hidden">
+        <aside
+          className={`md:w-72 lg:w-80 shrink-0 bg-slate-900/90 border border-slate-800 p-1.5 flex flex-col gap-1 md:overflow-hidden ${
+            mobileView === 'practice' ? '' : 'max-md:hidden'
+          }`}
+        >
           <div className="shrink-0 space-y-1">
             {/* v0.7.1: トップバーから移した（Gemini 第5回答 §2-1） */}
             <div className="bg-slate-950 border border-slate-800 px-2 py-0.5 text-[9px] text-slate-400 font-mono tabular-nums flex flex-wrap gap-x-3">
@@ -10872,7 +10997,7 @@ ${activeChObj.rewardText}`}
           </div>
 
           {/* 📖 実況・年代記。周囲の反応はいちばん上に固定し、その下に出来事を新しい順で流す */}
-          <div className="flex-1 min-h-0 max-h-56 md:max-h-none bg-slate-950 border border-indigo-800/70 flex flex-col">
+          <div className="flex-1 min-h-0 max-md:hidden bg-slate-950 border border-indigo-800/70 flex flex-col">
             <div className="shrink-0 px-1.5 py-0.5 border-b border-slate-800 flex items-center gap-1 text-[8.5px] font-bold text-amber-300">
               <MessageSquareQuote size={10} /> 実況・年代記
             </div>
@@ -10883,23 +11008,7 @@ ${activeChObj.rewardText}`}
               </p>
             )}
             <div className="flex-1 min-h-0 overflow-y-auto p-1 space-y-1 text-[8.5px] text-left">
-              {gameState.log.map((entry) => (
-                <div
-                  key={entry.id}
-                  className={`border-l-2 pl-1.5 py-0.5 leading-snug ${
-                    entry.type === 'levelup'
-                      ? 'border-amber-400 text-amber-200 bg-amber-950/20'
-                      : entry.type === 'match'
-                        ? 'border-emerald-500 text-emerald-200'
-                        : entry.type === 'story'
-                          ? 'border-purple-400 text-purple-200 bg-purple-950/20'
-                          : 'border-slate-700 text-slate-400'
-                  }`}
-                >
-                  <span className="font-mono text-[8px] text-slate-500">[{entry.stamp}] </span>
-                  {entry.text}
-                </div>
-              ))}
+              {chronicleLogList}
             </div>
           </div>
         </aside>
@@ -10921,7 +11030,11 @@ ${activeChObj.rewardText}`}
           )}
 
           {/* 中央上段：5種トレーニング（常時表示） */}
-          <section className="shrink-0 bg-slate-900 border border-slate-800 p-1.5 flex flex-col gap-1">
+          <section
+            className={`shrink-0 bg-slate-900 border border-slate-800 p-1.5 flex flex-col gap-1 ${
+              mobileView === 'practice' ? '' : 'max-md:hidden'
+            }`}
+          >
             <div className="bg-slate-950 border border-slate-800 px-2 py-0.5 text-[9.5px] text-slate-300 truncate">
               {inspectorText}
             </div>
@@ -11028,8 +11141,12 @@ ${activeChObj.rewardText}`}
           </section>
 
           {/* 中央下段：タブ切替パネル */}
-          <section className="flex-1 min-h-0 bg-slate-900 border border-slate-800 flex flex-col">
-            <div className="shrink-0 flex flex-wrap border-b border-slate-800 bg-slate-950 text-[10px] font-bold">
+          <section
+            className={`flex-1 min-h-0 bg-slate-900 border border-slate-800 flex flex-col ${
+              mobileView === 'practice' ? 'max-md:hidden' : ''
+            }`}
+          >
+            <div className="shrink-0 flex flex-wrap border-b border-slate-800 bg-slate-950 text-[10px] font-bold max-md:hidden">
               {tabDefs.map((tab) => (
                   <button
                     key={tab.id}
@@ -11045,6 +11162,27 @@ ${activeChObj.rewardText}`}
                 ))}
             </div>
 
+            {/* スマホ：遺伝子と転生は1つのタブにまとめ、ここで切り替える */}
+            {(bottomTab === 'genomes' || bottomTab === 'reincarnate') && hasTab('genomes') && hasTab('reincarnate') && (
+              <div className="md:hidden shrink-0 flex gap-1 p-1 border-b border-slate-800 bg-slate-950 text-[10px] font-bold">
+                {[
+                  { id: 'reincarnate', label: '⏳ 転生・試練' },
+                  { id: 'genomes', label: `🧬 遺伝子図鑑(${totalGenomeCount})` }
+                ].map((pill) => (
+                  <button
+                    key={pill.id}
+                    onClick={() => setBottomTab(pill.id)}
+                    className={`flex-1 py-1 border cursor-pointer ${
+                      bottomTab === pill.id
+                        ? 'bg-slate-800 border-amber-400 text-amber-300'
+                        : 'bg-slate-900 border-slate-700 text-slate-400'
+                    }`}
+                  >
+                    {pill.label}
+                  </button>
+                ))}
+              </div>
+            )}
             <div className="flex-1 min-h-0 overflow-y-auto p-1.5 text-[10px]">
               {/* ===== TAB 1: 試合・戦術・欧州移籍・W杯 ===== */}
               {bottomTab === 'matches' && (
@@ -13224,9 +13362,31 @@ ${activeChObj.rewardText}`}
         </main>
 
       </div>
-{/* ================= 画面右下フローティング通知（左下の結晶表示を塞がない配置！） ================= */}
+      {/* ================= スマホ：ボトムナビ（v1.0・Gemini 第9回答 §4-1） ================= */}
+      <nav
+        aria-label="画面の切り替え"
+        className="md:hidden shrink-0 flex bg-slate-900 border-t border-slate-700 pb-[env(safe-area-inset-bottom)]"
+      >
+        {mobileNavDefs.map((tab) => (
+          <button
+            key={tab.id}
+            onClick={() => selectMobileNav(tab.id)}
+            aria-current={activeMobileNav === tab.id ? 'page' : undefined}
+            className={`flex-1 min-w-0 h-12 flex flex-col items-center justify-center gap-0.5 cursor-pointer border-t-2 ${
+              activeMobileNav === tab.id
+                ? 'border-amber-400 bg-slate-800 text-amber-300'
+                : 'border-transparent text-slate-400'
+            }`}
+          >
+            <span className="text-[15px] leading-none">{tab.icon}</span>
+            <span className="text-[9px] font-bold leading-none whitespace-nowrap">{tab.label}</span>
+          </button>
+        ))}
+      </nav>
+
+{/* ================= 画面右下フローティング通知（左下の結晶表示を塞がない配置！）。スマホではティッカーに重ねる ================= */}
 {toasts.length > 0 && (
-        <div className="fixed bottom-2 right-2 z-40 flex flex-col gap-1 pointer-events-none max-w-xs">
+        <div className="max-md:hidden fixed bottom-2 right-2 z-40 flex flex-col gap-1 pointer-events-none max-w-xs">
           {toasts.map((t) => (
             <div
               key={t.id}
